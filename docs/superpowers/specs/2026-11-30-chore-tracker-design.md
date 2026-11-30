@@ -1,7 +1,7 @@
 # Chore Tracker (working name: ChoreStars) — Design
 
 Date: 2026-11-30
-Status: Draft, awaiting approval
+Status: Awaiting owner approval
 
 ## Intent
 
@@ -111,7 +111,26 @@ open ──(kid submits photo)──► pending ──(parent approves)──►
   └──────(parent rejects + note)──┘ (rejected submission kept in history)
 
 open ──(due day passes, nothing submitted)──► missed
+
+Parent overrides: open/missed/pending ──► approved (mark done)
+                  open/missed ──► excused
+                  approved ──► open or missed (undo, stars reversed)
 ```
+
+### Parent overrides (confirmed by the owner: all three)
+
+Every override is logged with which parent did it, when, and an optional note.
+
+- **Mark done:** a parent marks an `open`, `missed`, or `pending` instance
+  `approved` without a photo. Stars are added through the ledger as usual. For a
+  shared chore, the parent picks which kid gets credit.
+- **Excuse:** a parent marks an `open` or `missed` instance `excused` (sick,
+  away). It counts as neither done nor missed: it's left out of completion rate,
+  most-missed, and streaks (the day is judged on the remaining chores).
+- **Undo approval:** a parent moves an `approved` instance back to `open` (or to
+  `missed` if its day has passed). A reversing ledger entry takes the stars back.
+  *Our call:* if that would push the kid's balance below zero, the balance is
+  allowed to go negative and shows in red, rather than blocking the undo.
 
 - A kid can resubmit a rejected chore until the end of its due day. *(Our call.)*
 - A chore still `pending` when its day ends is **not** counted as missed. It
