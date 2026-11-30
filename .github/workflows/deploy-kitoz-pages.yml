@@ -53,8 +53,11 @@ jobs:
           cache: npm
           cache-dependency-path: chore-tracker/package-lock.json
 
+      # A broken ChoreStars build must never stop Kitoz Burger from deploying.
       - name: Build ChoreStars
+        id: chore
         if: ${{ vars.CHORE_SUPABASE_URL != '' }}
+        continue-on-error: true
         working-directory: chore-tracker
         env:
           VITE_SUPABASE_URL: ${{ vars.CHORE_SUPABASE_URL }}
@@ -68,7 +71,7 @@ jobs:
         run: |
           mkdir -p _site
           cp -R kitoz-burger/. _site/
-          if [ -d chore-tracker/dist ]; then
+          if [ "${{ steps.chore.outcome }}" = "success" ] && [ -d chore-tracker/dist ]; then
             mkdir -p _site/chore-tracker
             cp -R chore-tracker/dist/. _site/chore-tracker/
           fi
