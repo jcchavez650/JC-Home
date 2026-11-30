@@ -1,8 +1,13 @@
 name: Deploy Kitoz Burger site to GitHub Pages
 
-# Publishes the static site in kitoz-burger/ to GitHub Pages.
+# Publishes the repo's single GitHub Pages site:
+#   /                 → kitoz-burger/ (unchanged)
+#   /chore-tracker/   → the ChoreStars app, built from chore-tracker/
 # One-time setup: in the repo, go to Settings → Pages → Build and deployment
 # → Source: "GitHub Actions". After that this workflow deploys automatically.
+# ChoreStars is included only once these repository variables exist
+# (Settings → Secrets and variables → Actions → Variables):
+#   CHORE_SUPABASE_URL, CHORE_SUPABASE_ANON_KEY, CHORE_VAPID_PUBLIC_KEY (optional)
 
 on:
   push:
@@ -11,6 +16,7 @@ on:
       - claude/smash-burger-3d-site-yj9bhc
     paths:
       - "kitoz-burger/**"
+      - "chore-tracker/**"
       - ".github/workflows/deploy-kitoz-pages.yml"
   workflow_dispatch: {}
 
@@ -39,10 +45,38 @@ jobs:
         with:
           enablement: true
 
+      - name: Set up Node
+        if: ${{ vars.CHORE_SUPABASE_URL != '' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: chore-tracker/package-lock.json
+
+      - name: Build ChoreStars
+        if: ${{ vars.CHORE_SUPABASE_URL != '' }}
+        working-directory: chore-tracker
+        env:
+          VITE_SUPABASE_URL: ${{ vars.CHORE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.CHORE_SUPABASE_ANON_KEY }}
+          VITE_VAPID_PUBLIC_KEY: ${{ vars.CHORE_VAPID_PUBLIC_KEY }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp -R kitoz-burger/. _site/
+          if [ -d chore-tracker/dist ]; then
+            mkdir -p _site/chore-tracker
+            cp -R chore-tracker/dist/. _site/chore-tracker/
+          fi
+
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: kitoz-burger
+          path: _site
 
       - name: Deploy to GitHub Pages
         id: deployment
