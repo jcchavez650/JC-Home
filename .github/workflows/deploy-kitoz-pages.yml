@@ -5,9 +5,7 @@ name: Deploy Kitoz Burger site to GitHub Pages
 #   /chore-tracker/   → the ChoreStars app, built from chore-tracker/
 # One-time setup: in the repo, go to Settings → Pages → Build and deployment
 # → Source: "GitHub Actions". After that this workflow deploys automatically.
-# ChoreStars is included only once these repository variables exist
-# (Settings → Secrets and variables → Actions → Variables):
-#   CHORE_SUPABASE_URL, CHORE_SUPABASE_ANON_KEY, CHORE_VAPID_PUBLIC_KEY (optional)
+# ChoreStars' public Supabase settings live in chore-tracker/.env.production.
 
 on:
   push:
@@ -46,7 +44,6 @@ jobs:
           enablement: true
 
       - name: Set up Node
-        if: ${{ vars.CHORE_SUPABASE_URL != '' }}
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -56,13 +53,8 @@ jobs:
       # A broken ChoreStars build must never stop Kitoz Burger from deploying.
       - name: Build ChoreStars
         id: chore
-        if: ${{ vars.CHORE_SUPABASE_URL != '' }}
         continue-on-error: true
         working-directory: chore-tracker
-        env:
-          VITE_SUPABASE_URL: ${{ vars.CHORE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.CHORE_SUPABASE_ANON_KEY }}
-          VITE_VAPID_PUBLIC_KEY: ${{ vars.CHORE_VAPID_PUBLIC_KEY }}
         run: |
           npm ci
           npm run build
