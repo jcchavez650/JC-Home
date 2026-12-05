@@ -300,6 +300,50 @@ def game():
     add(pad([NOTE(57), NOTE(61), NOTE(64), NOTE(69)], 1.8, .05), 34.3)
 
 
+def real3d():
+    n = int(12.4 * SR); rain_ = filt(rng.standard_normal(n), 'bandpass', [500, 9000]) * .11
+    rain_[-int(.5 * SR):] *= np.linspace(1, 0, int(.5 * SR)); add(rain_, 0)
+    for t0 in (1.15, 4.5, 9.3): add(thunder(2.6), t0, 1.0, -.3)
+    add(pad([NOTE(45), NOTE(52)], 12.2, .04), 0)
+    add(boom(.8), 1.0, .8); add(boom(.9), 3.3, .9)
+    for k in range(9): add(plink(), 6.6 + k * .55, .6, .3)
+    nn = int(.8 * SR); tt = np.arange(nn) / SR                 # phone ring
+    for r0 in (8.2, 9.9):
+        add((np.sin(2 * np.pi * 440 * tt) + np.sin(2 * np.pi * 480 * tt)) * .07 * np.minimum(1, (.8 - tt) / .05), r0)
+    add(riser(1.4), 10.6, .7)
+    for t0 in (12.0, 19.0, 33.0): add(whoosh(.6, True), t0 - .3, .9)
+    nn = int(5.8 * SR); tt = np.arange(nn) / SR                # van engine approaching
+    eng = filt(np.sign(np.sin(2 * np.pi * np.cumsum(50 + 10 * np.sin(tt * 2.5)) / SR)), 'lowpass', 320) * .12
+    add(eng * np.minimum(1, np.minimum(tt / 1.5, (5.8 - tt) / .5)), 12.0)
+    nn = int(.7 * SR); tt = np.arange(nn) / SR
+    add(filt(rng.standard_normal(nn), 'bandpass', [2500, 4500]) * np.sin(np.pi * tt / .7) * .18, 16.9)
+    add(boom(1.1), 13.0, 1.0)
+    add(clank(), 19.1, .5)
+    add(boom(.5), 19.4, .5); add(shimmer(), 19.5, .6)
+    for k in range(20): add(whoosh(.3), 21.6 + k * .1, .25, (-1) ** k * .4)
+    add(boom(.45), 24.9, .7); add(whoosh(1.2, False), 25.2, .5)
+    for k in range(24): add(tap(), 27.0 + k * .14 + .35, 1.0, ((k % 4) - 1.5) * .2)
+    add(boom(1.1), 31.2, 1.0); add(shimmer(), 31.3, .8)
+    add(shimmer(), 34.0, 1.0); add(boom(.6), 34.0, .6)
+    add(riser(.9), 38.3, .5); add(boom(1.4), 39.2, 1.2); add(snare(), 39.2, .6); add(shimmer(), 39.9, 1.0)
+    add(whoosh(.5), 41.8, .6); add(boom(1.2), 42.1, 1.1); add(boom(.9), 43.05, .9); add(shimmer(), 43.2, 1.2)
+    add(boom(1.3), 46.8, .8)
+    prog = [(57, 60, 64), (53, 57, 60), (48, 52, 55), (55, 59, 62)]
+    bass = [45, 41, 36, 43]
+    t, b = 13.0, 0
+    while t < 47.0:
+        bar = (b // 4) % 4
+        soft = 33 < t < 38
+        add(kick(.6 if soft else .95), t)
+        if b % 2 == 1: add(snare(), t, .4 if soft else .6)
+        add(hat(), t + .25, .7, .3)
+        add(pluck(NOTE(bass[bar]), .35, .45), t); add(pluck(NOTE(bass[bar]), .35, .32), t + .375)
+        if b % 4 == 0:
+            add(pad([NOTE(m) for m in prog[bar]], 2.05, .04), t)
+            add(pluck(NOTE(prog[bar][2] + 12), .6, .1), t, 1.0, .4)
+        t += .5; b += 1
+
+
 PHONE_FMT = '(408) 500-6871'
 
 
@@ -319,7 +363,9 @@ def master(dur, name):
 
 if __name__ == '__main__':
     import sys
-    if '--game' in sys.argv:
+    if '--real' in sys.argv:
+        real3d(); master(47.8, 'soundtrack-3d.wav')
+    elif '--game' in sys.argv:
         game(); master(46.3, 'soundtrack-game.wav')
     elif '--story' in sys.argv:
         story(); master(46.3, 'soundtrack-story.wav')

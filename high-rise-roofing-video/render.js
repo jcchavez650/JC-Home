@@ -18,10 +18,12 @@ const server = http.createServer((req, res) => {
 
 (async () => {
   await new Promise(r => server.listen(0, r));
-  const AD = process.argv.includes('--ad'), STORY = process.argv.includes('--story'), GAME = process.argv.includes('--game');
-  const url = `http://127.0.0.1:${server.address().port}/index.html?render${AD ? '&ad' : STORY ? '&story' + (GAME ? '&game' : '') : ''}`;
-  const browser = await chromium.launch();
+  const AD = process.argv.includes('--ad'), STORY = process.argv.includes('--story'), GAME = process.argv.includes('--game'), REAL = process.argv.includes('--real');
+  const url = `http://127.0.0.1:${server.address().port}/index.html?render${AD ? '&ad' : STORY ? '&story' + (GAME ? '&game' : '') : REAL ? '&real' : ''}`;
+  const browser = await chromium.launch(REAL ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {});
   const page = await browser.newPage({ viewport: AD ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 } });
+  page.on('pageerror', e => console.error('PAGE ERROR', e.message));
+  page.on('console', m => { if (m.type() === 'error') console.error('CONSOLE', m.text()); });
   await page.goto(url);
   await page.evaluate(() => window.READY);
   const grab = t => page.evaluate(t => { window.render(t); return document.getElementById('c').toDataURL('image/jpeg', 0.95).split(',')[1]; }, t);
@@ -30,15 +32,15 @@ const server = http.createServer((req, res) => {
   if (si > -1) {
     fs.mkdirSync(path.join(ROOT, 'stills'), { recursive: true });
     for (const t of process.argv[si + 1].split(',').map(Number)) {
-      fs.writeFileSync(path.join(ROOT, 'stills', `${AD ? 'ad-' : STORY ? (GAME ? 'game-' : 'story-') : ''}t${t.toFixed(2)}.jpg`), Buffer.from(await grab(t), 'base64'));
+      fs.writeFileSync(path.join(ROOT, 'stills', `${AD ? 'ad-' : STORY ? (GAME ? 'game-' : 'story-') : REAL ? 'real-' : ''}t${t.toFixed(2)}.jpg`), Buffer.from(await grab(t), 'base64'));
     }
   } else {
-    const out = process.argv.slice(2).find(a => a.endsWith('.mp4')) || path.join(ROOT, AD ? 'high-rise-roofing-ad-15s-vertical.mp4' : STORY ? (GAME ? 'high-rise-roofing-story-game-style.mp4' : 'high-rise-roofing-story.mp4') : 'high-rise-roofing-promo.mp4');
+    const out = process.argv.slice(2).find(a => a.endsWith('.mp4')) || path.join(ROOT, AD ? 'high-rise-roofing-ad-15s-vertical.mp4' : STORY ? (GAME ? 'high-rise-roofing-story-game-style.mp4' : 'high-rise-roofing-story.mp4') : REAL ? 'high-rise-roofing-3d.mp4' : 'high-rise-roofing-promo.mp4');
     const { DUR, FPS } = await page.evaluate(() => ({ DUR: window.DUR, FPS: window.FPS }));
-    const audio = path.join(ROOT, 'assets', AD ? 'soundtrack-ad.wav' : STORY ? (GAME ? 'soundtrack-game.wav' : 'soundtrack-story.wav') : 'soundtrack.wav');
+    const audio = path.join(ROOT, 'assets', AD ? 'soundtrack-ad.wav' : STORY ? (GAME ? 'soundtrack-game.wav' : 'soundtrack-story.wav') : REAL ? 'soundtrack-3d.wav' : 'soundtrack.wav');
     const args = ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-'];
     if (fs.existsSync(audio)) args.push('-i', audio, '-c:a', 'aac', '-b:a', '192k', '-shortest');
-    args.push('-c:v', 'libx264', '-preset', 'slow', '-crf', STORY ? '22' : '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out);
+    args.push('-c:v', 'libx264', '-preset', 'slow', '-crf', STORY || REAL ? '22' : '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out);
     const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'inherit'] });
     const n = Math.round(DUR * FPS);
     for (let i = 0; i < n; i++) {

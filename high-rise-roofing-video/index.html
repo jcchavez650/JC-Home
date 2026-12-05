@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>High Rise Roofing — Promo</title>
+<script type="importmap">{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }</script>
 <style>
   @font-face { font-family: 'Anton'; src: url('assets/Anton.ttf'); }
   @font-face { font-family: 'Oswald'; src: url('assets/Oswald.ttf'); font-weight: 200 700; }
@@ -23,7 +24,9 @@ const CONFIG = {
 
 const AD = new URLSearchParams(location.search).has('ad');        // 15s vertical ad cut
 const STORY = new URLSearchParams(location.search).has('story');  // ~46s leak → repair story
-const W = AD ? 1080 : 1920, H = AD ? 1920 : 1080, FPS = 30, DUR = AD ? 15 : STORY ? 46.3 : 32;
+const REAL = new URLSearchParams(location.search).has('real');    // 3D realistic cut
+window.REAL3D_READY = new Promise(r => { window.__real3dResolve = r; });
+const W = AD ? 1080 : 1920, H = AD ? 1920 : 1080, FPS = 30, DUR = AD ? 15 : STORY ? 46.3 : REAL ? 47.8 : 32;
 const C = document.getElementById('c'); C.width = W; C.height = H;
 const ctx = C.getContext('2d');
 const RED = '#e3101b', RED2 = '#ff2a2a', STEEL = '#d9dde2', INK = '#07080a';
@@ -67,7 +70,9 @@ const grain = document.createElement('canvas'); grain.width = grain.height = 256
 const off = document.createElement('canvas'); const octx = off.getContext('2d');
 
 /* ---------- impacts (camera shake + flash) ---------- */
-const IMPACTS = STORY ? [
+const IMPACTS = REAL ? [
+  [1.0, 10], [3.3, 14], [13.0, 20], [31.2, 26], [39.2, 40], [42.1, 30], [43.05, 18],
+] : STORY ? [
   [2.3, 12], [11.35, 22], [16.85, 16], [21.55, 10], [30.5, 30], [37.7, 40], [40.6, 30], [41.55, 18],
 ] : AD ? [
   [0.1, 26], [0.6, 20], [1.1, 28], [2.85, 14], [3.5, 40], [6.05, 10], [10.1, 26], [10.75, 18], [11.0, 24],
@@ -418,6 +423,7 @@ function render(t) {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const [sx, sy] = shake(t); ctx.translate(sx, sy);
   if (AD) scenes(t);
+  else if (REAL) realScenes(t);
   else if (STORY) { storyScenes(t); if (GAME) gamePost(t); }
   else if (t < 3.2) sceneStorm(t);
   else if (t < 8.15) sceneProblems(t);
@@ -440,6 +446,7 @@ function render(t) {
 window.READY = (async () => {
   await Promise.all(['logo', 'roof', 'word', 'roofing', 'tagline'].map(loadImg));
   await Promise.all([document.fonts.load('100px Anton'), document.fonts.load('600 40px Oswald')]);
+  if (REAL) { const m = document.createElement('script'); m.type = 'module'; m.src = 'real3d.js'; document.body.appendChild(m); await window.REAL3D_READY; }
   window.render = render; window.DUR = DUR; window.FPS = FPS;
   if (!location.search.includes('render')) {
     const start = performance.now();
@@ -450,5 +457,6 @@ window.READY = (async () => {
 </script>
 <script src="ad-scenes.js"></script>
 <script src="story-scenes.js"></script>
+<script src="real-scenes.js"></script>
 </body>
 </html>

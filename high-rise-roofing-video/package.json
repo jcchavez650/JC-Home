@@ -1,0 +1,15 @@
+{
+  "name": "high-rise-roofing-video",
+  "version": "1.0.0",
+  "description": "- `high-rise-roofing-promo.mp4`: 32s promo, 1920x1080 landscape - `high-rise-roofing-ad-15s-vertical.mp4`: 15s ad, 1080x1920 vertical (Reels, TikTok, Shorts, Stories) - `high-rise-roofing-story.mp4`: 46s animated story (leak, call, fast response, repair steps, happy customer, logo), 1920x1080 - `high-rise-roofing-story-game-style.mp4`: the same story in an original action-video-game style (sunset color grade, minimap, objectives, XP pop-ups, \"JOB COMPLETE\") - `AI-VIDEO-PROMPTS.md`: shot-by-shot prompts for making a photorealistic version with an AI video tool",
+  "main": "ad-scenes.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "three": "^0.170.0"
+  }
+}
