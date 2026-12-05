@@ -7,7 +7,7 @@ from scipy.signal import butter, sosfilt
 import wave, os
 
 SR, DUR = 44100, 32.0
-N = int(SR * DUR)
+N = int(SR * 48)  # buffer long enough for every cut; each is trimmed on export
 rng = np.random.default_rng(7)
 L = np.zeros(N); R = np.zeros(N)
 
@@ -199,6 +199,98 @@ def ad():
     add(boom(1.1), 14.2, .7)
 
 
+def dtmf(ch, d=.09):
+    rows = {'1': 697, '2': 697, '3': 697, '4': 770, '5': 770, '6': 770, '7': 852, '8': 852, '9': 852, '0': 941}
+    cols = {'1': 1209, '2': 1336, '3': 1477, '4': 1209, '5': 1336, '6': 1477, '7': 1209, '8': 1336, '9': 1477, '0': 1336}
+    n = int(d * SR); t = np.arange(n) / SR
+    return (np.sin(2 * np.pi * rows[ch] * t) + np.sin(2 * np.pi * cols[ch] * t)) * env(n, .003, .2) * .12
+
+
+def plink():
+    n = int(.25 * SR); t = np.arange(n) / SR
+    return np.sin(2 * np.pi * np.cumsum(1500 - 700 * t / .25) / SR) * env(n, .001, .04) * .35
+
+
+def clank():
+    n = int(.8 * SR); t = np.arange(n) / SR
+    return sum(np.sin(2 * np.pi * f * t) * a for f, a in ((523, .3), (1371, .25), (2210, .15), (3150, .1))) * env(n, .001, .12) * .8
+
+
+def tap():
+    n = int(.12 * SR)
+    return filt(rng.standard_normal(n), 'bandpass', [1500, 5000]) * env(n, .001, .012) * .9 + kick(.25)[:n]
+
+
+def story(phone='4085006871'):
+    # rain ambience (0 – 11), quieter on the phone close-up
+    n = int(11.2 * SR); rain_ = filt(rng.standard_normal(n), 'bandpass', [600, 9000]) * .09
+    shape = np.ones(n); i6 = int(6 * SR); shape[i6:] = .45; shape[-int(.6 * SR):] *= np.linspace(1, 0, int(.6 * SR))
+    add(rain_ * shape, 0)
+    add(thunder(2.2), 1.6, .7, -.4); add(thunder(1.8), 4.1, .6, -.4)
+    for k in range(9): add(plink(), .35 + k * .62 + .42, .9, .25)
+    add(pad([NOTE(45), NOTE(51)], 6.2, .035), 0)          # uneasy tritone pad
+    add(boom(.6), 2.3, .7); add(pluck(NOTE(70), .5, .25), 2.3); add(pluck(NOTE(76), .5, .2), 2.3)
+    # phone: dial tones, ring, connect
+    for i, ch in enumerate(PHONE_FMT):
+        if ch.isdigit(): add(dtmf(ch), 6.5 + i * .11, 1.0)
+    for r0 in (8.3,):
+        nn = int(.8 * SR); tt = np.arange(nn) / SR
+        add((np.sin(2 * np.pi * 440 * tt) + np.sin(2 * np.pi * 480 * tt)) * .08 * np.minimum(1, (.8 - tt) / .05), r0)
+    add(tap(), 9.1, .6)
+    add(pluck(NOTE(76), .3, .2), 9.75); add(pluck(NOTE(81), .4, .2), 9.9)
+    add(whoosh(.7, True), 10.55, 1.0)
+    # drive
+    add(boom(1.2), 11.35, 1.1)
+    nn = int(4.8 * SR); tt = np.arange(nn) / SR
+    eng = filt(np.sign(np.sin(2 * np.pi * np.cumsum(55 + 8 * np.sin(tt * 3)) / SR)), 'lowpass', 300) * .1
+    add(eng * np.minimum(1, np.minimum(tt / .3, (4.8 - tt) / .4)), 11.1)
+    add(whoosh(.5), 12.0, .6, .5); add(whoosh(.5), 14.2, .5, -.5); add(whoosh(.6), 15.7, .9)
+    # arrival: brakes, thud, ladder
+    nn = int(.85 * SR); tt = np.arange(nn) / SR
+    add(filt(rng.standard_normal(nn), 'bandpass', [2500, 4500]) * np.sin(np.pi * tt / .85) * .25, 16.0)
+    add(boom(.5), 16.85, .6)
+    add(tap(), 17.25, .5)                                  # door
+    for k in range(4): add(tap(), 17.35 + k * .22, .25)   # footsteps
+    add(clank(), 18.75, 1.0)
+    for k in range(5): add(clank(), 19.0 + k * .2, .25)
+    # repair process
+    add(shimmer(), 20.1, .6)
+    add(boom(.5), 21.55, .6); add(pluck(NOTE(84), .3, .25), 21.6)
+    for k in range(9): add(whoosh(.3), 22.5 + k * .14, .35, (-1) ** k * .4)
+    add(boom(.4), 25.45, .7)
+    for k in range(8): add(tap(), 25.5 + k * .05, .6)
+    add(whoosh(1.0, False), 25.95, .5)
+    for k in range(9): add(tap(), 27.35 + k * .2 + .3, 1.0)
+    add(shimmer(), 30.05, 1.0)
+    add(boom(1.1), 30.5, 1.0)
+    add(whoosh(.5), 32.2, .7)
+    add(pluck(NOTE(79), .4, .25), 33.1); add(pluck(NOTE(84), .5, .25), 33.8); add(shimmer(), 33.2, .6)
+    # logo + CTA (promo timings shifted)
+    add(whoosh(.7, True), 36.0, .7)
+    add(riser(.9), 36.7, .5); add(boom(1.4), 37.7, 1.2); add(snare(), 37.7, .6); add(shimmer(), 38.4, 1.0)
+    add(whoosh(.5), 40.3, .6)
+    add(boom(1.2), 40.6, 1.1); add(boom(.9), 41.55, .9); add(shimmer(), 41.7, 1.2)
+    add(boom(1.3), 45.3, .8)
+    # groove 11.35 – 45.5
+    prog = [(57, 60, 64), (53, 57, 60), (48, 52, 55), (55, 59, 62)]
+    bass = [45, 41, 36, 43]
+    t, b = 11.35, 0
+    while t < 45.5:
+        bar = (b // 4) % 4
+        quiet = 32.5 < t < 36.5
+        add(kick(.7 if quiet else 1.0), t)
+        if b % 2 == 1: add(snare(), t, .45 if quiet else .65)
+        add(hat(), t + .25, .8, .3)
+        add(pluck(NOTE(bass[bar]), .35, .45), t); add(pluck(NOTE(bass[bar]), .35, .35), t + .375)
+        if b % 4 == 0:
+            add(pad([NOTE(m) for m in prog[bar]], 2.05, .035), t)
+            add(pluck(NOTE(prog[bar][2] + 12), .6, .1), t, 1.0, .4)
+        t += .5; b += 1
+
+
+PHONE_FMT = '(408) 500-6871'
+
+
 def master(dur, name):
     n = int(dur * SR)
     mix = np.stack([L[:n], R[:n]], 1)
@@ -215,7 +307,9 @@ def master(dur, name):
 
 if __name__ == '__main__':
     import sys
-    if '--ad' in sys.argv:
+    if '--story' in sys.argv:
+        story(); master(46.3, 'soundtrack-story.wav')
+    elif '--ad' in sys.argv:
         ad(); master(15.0, 'soundtrack-ad.wav')
     else:
         promo(); master(DUR, 'soundtrack.wav')

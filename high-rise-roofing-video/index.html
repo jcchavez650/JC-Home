@@ -21,8 +21,9 @@ const CONFIG = {
 };
 /* =================================================== */
 
-const AD = new URLSearchParams(location.search).has('ad');  // 15s vertical ad cut
-const W = AD ? 1080 : 1920, H = AD ? 1920 : 1080, FPS = 30, DUR = AD ? 15 : 32;
+const AD = new URLSearchParams(location.search).has('ad');        // 15s vertical ad cut
+const STORY = new URLSearchParams(location.search).has('story');  // ~46s leak → repair story
+const W = AD ? 1080 : 1920, H = AD ? 1920 : 1080, FPS = 30, DUR = AD ? 15 : STORY ? 46.3 : 32;
 const C = document.getElementById('c'); C.width = W; C.height = H;
 const ctx = C.getContext('2d');
 const RED = '#e3101b', RED2 = '#ff2a2a', STEEL = '#d9dde2', INK = '#07080a';
@@ -66,7 +67,9 @@ const grain = document.createElement('canvas'); grain.width = grain.height = 256
 const off = document.createElement('canvas'); const octx = off.getContext('2d');
 
 /* ---------- impacts (camera shake + flash) ---------- */
-const IMPACTS = AD ? [
+const IMPACTS = STORY ? [
+  [2.3, 12], [11.35, 22], [16.85, 16], [21.55, 10], [30.5, 30], [37.7, 40], [40.6, 30], [41.55, 18],
+] : AD ? [
   [0.1, 26], [0.6, 20], [1.1, 28], [2.85, 14], [3.5, 40], [6.05, 10], [10.1, 26], [10.75, 18], [11.0, 24],
 ] : [
   [0.55, 26], [1.35, 30], [3.4, 22], [4.4, 22], [5.4, 26], [8.15, 18], [9.3, 40],
@@ -415,6 +418,7 @@ function render(t) {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const [sx, sy] = shake(t); ctx.translate(sx, sy);
   if (AD) scenes(t);
+  else if (STORY) storyScenes(t);
   else if (t < 3.2) sceneStorm(t);
   else if (t < 8.15) sceneProblems(t);
   else if (t < 14.2) sceneLogo(t);
@@ -445,5 +449,6 @@ window.READY = (async () => {
 })();
 </script>
 <script src="ad-scenes.js"></script>
+<script src="story-scenes.js"></script>
 </body>
 </html>
