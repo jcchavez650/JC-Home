@@ -21,8 +21,9 @@ const CONFIG = {
 };
 /* =================================================== */
 
-const W = 1920, H = 1080, FPS = 30, DUR = 32;
-const C = document.getElementById('c');
+const AD = new URLSearchParams(location.search).has('ad');  // 15s vertical ad cut
+const W = AD ? 1080 : 1920, H = AD ? 1920 : 1080, FPS = 30, DUR = AD ? 15 : 32;
+const C = document.getElementById('c'); C.width = W; C.height = H;
 const ctx = C.getContext('2d');
 const RED = '#e3101b', RED2 = '#ff2a2a', STEEL = '#d9dde2', INK = '#07080a';
 
@@ -65,7 +66,9 @@ const grain = document.createElement('canvas'); grain.width = grain.height = 256
 const off = document.createElement('canvas'); const octx = off.getContext('2d');
 
 /* ---------- impacts (camera shake + flash) ---------- */
-const IMPACTS = [
+const IMPACTS = AD ? [
+  [0.1, 26], [0.6, 20], [1.1, 28], [2.85, 14], [3.5, 40], [6.05, 10], [10.1, 26], [10.75, 18], [11.0, 24],
+] : [
   [0.55, 26], [1.35, 30], [3.4, 22], [4.4, 22], [5.4, 26], [8.15, 18], [9.3, 40],
   [14.25, 10], [22.3, 14], [23.1, 14], [23.9, 14], [26.3, 30], [27.4, 18],
 ];
@@ -112,7 +115,7 @@ function slam(s, x, y, size, color, t0, t, opts = {}) {
 
 /* ---------- background pieces ---------- */
 function bgDark(t, tint = 0) {
-  const g = ctx.createRadialGradient(W / 2, H * .45, 50, W / 2, H / 2, W * .75);
+  const g = ctx.createRadialGradient(W / 2, H * .45, 50, W / 2, H / 2, Math.max(W, H) * .75);
   g.addColorStop(0, `rgb(${30 + tint * 60},${14},${16})`);
   g.addColorStop(1, INK);
   ctx.fillStyle = g; ctx.fillRect(-60, -60, W + 120, H + 120);
@@ -411,7 +414,8 @@ function render(t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const [sx, sy] = shake(t); ctx.translate(sx, sy);
-  if (t < 3.2) sceneStorm(t);
+  if (AD) scenes(t);
+  else if (t < 3.2) sceneStorm(t);
   else if (t < 8.15) sceneProblems(t);
   else if (t < 14.2) sceneLogo(t);
   else if (t < 22.2) sceneServices(t);
@@ -421,7 +425,7 @@ function render(t) {
   // impact flash
   const fa = flash(t); if (fa > 0) { ctx.fillStyle = `rgba(255,255,255,${fa * .55})`; ctx.fillRect(0, 0, W, H); }
   // vignette + grain
-  const v = ctx.createRadialGradient(W / 2, H / 2, H * .45, W / 2, H / 2, W * .72);
+  const v = AD ? ctx.createRadialGradient(W / 2, H / 2, W * .5, W / 2, H / 2, H * .62) : ctx.createRadialGradient(W / 2, H / 2, H * .45, W / 2, H / 2, W * .72);
   v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.65)');
   ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.globalAlpha = .05; ctx.globalCompositeOperation = 'overlay';
@@ -440,5 +444,6 @@ window.READY = (async () => {
   }
 })();
 </script>
+<script src="ad-scenes.js"></script>
 </body>
 </html>

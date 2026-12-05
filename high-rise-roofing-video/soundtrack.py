@@ -1,4 +1,5 @@
-"""Synthesizes assets/soundtrack.wav, timed to the hits in index.html.
+"""Synthesizes assets/soundtrack.wav (promo) or, with --ad, assets/soundtrack-ad.wav (15s ad),
+timed to the hits in index.html.
 Everything is generated from scratch (no samples), so it is royalty-free.
 Requires numpy + scipy."""
 import numpy as np
@@ -102,70 +103,119 @@ def pad(freqs, d, g=.05):
 
 NOTE = lambda m: 440 * 2 ** ((m - 69) / 12)
 
-# ---------- Intro: storm ----------
-add(thunder(3.5), 0.0, .6)
-add(thunder(2.5), 0.3, 1.0, -.3)
-add(thunder(2.5), 1.25, 1.0, .3)
-add(thunder(2.0), 2.5, .7)
-for t in (0.55, 1.35): add(boom(.8), t, .9)
-add(pad([NOTE(45), NOTE(52)], 3.3, .05), 0)
+def promo():
+    # ---------- Intro: storm ----------
+    add(thunder(3.5), 0.0, .6)
+    add(thunder(2.5), 0.3, 1.0, -.3)
+    add(thunder(2.5), 1.25, 1.0, .3)
+    add(thunder(2.0), 2.5, .7)
+    for t in (0.55, 1.35): add(boom(.8), t, .9)
+    add(pad([NOTE(45), NOTE(52)], 3.3, .05), 0)
 
-# ---------- Problems ----------
-for t in (3.4, 4.4, 5.4): add(boom(.7), t, .85); add(whoosh(.35, True), t - .3, .6)
-for i in range(int((6.5 - 3.4) / .5)):  # heartbeat kicks
-    t = 3.4 + i * .5
-    add(kick(.8), t); add(kick(.45), t + .18)
-add(pad([NOTE(45), NOTE(48), NOTE(52)], 4.4, .045), 3.2)
-add(riser(1.6), 6.55, .9)
-add(whoosh(.7, True), 7.45, 1.0)
-add(boom(.7), 8.15, .7)
+    # ---------- Problems ----------
+    for t in (3.4, 4.4, 5.4): add(boom(.7), t, .85); add(whoosh(.35, True), t - .3, .6)
+    for i in range(int((6.5 - 3.4) / .5)):  # heartbeat kicks
+        t = 3.4 + i * .5
+        add(kick(.8), t); add(kick(.45), t + .18)
+    add(pad([NOTE(45), NOTE(48), NOTE(52)], 4.4, .045), 3.2)
+    add(riser(1.6), 6.55, .9)
+    add(whoosh(.7, True), 7.45, 1.0)
+    add(boom(.7), 8.15, .7)
 
-# ---------- Logo reveal ----------
-add(riser(1.0), 8.3, .5)
-add(boom(1.4), 9.3, 1.2)
-add(snare(), 9.3, .6)
-for t in (10.0, 12.6): add(shimmer(), t, 1.0)
-add(whoosh(.5), 9.75, .5); add(whoosh(.9, False), 10.6, .35)
+    # ---------- Logo reveal ----------
+    add(riser(1.0), 8.3, .5)
+    add(boom(1.4), 9.3, 1.2)
+    add(snare(), 9.3, .6)
+    for t in (10.0, 12.6): add(shimmer(), t, 1.0)
+    add(whoosh(.5), 9.75, .5); add(whoosh(.9, False), 10.6, .35)
 
-# ---------- Main groove: 120 bpm from 9.3 to ~31 ----------
-prog = [(57, 60, 64), (53, 57, 60), (48, 52, 55), (55, 59, 62)]  # Am F C G
-bass = [45, 41, 36, 43]
-beat0, spb = 9.3, .5
-t = beat0; b = 0
-while t < 31.0:
-    bar = (b // 4) % 4
-    if t >= 10.3:  # let the logo breathe one bar, then drums
-        add(kick(), t)
-        if b % 2 == 1: add(snare(), t, .7)
-        add(hat(), t + spb / 2, 1.0, .3)
-        if b % 4 == 3: add(hat(True), t + spb * .75, .8, -.3)
-    for k in (0, .75):  # bass on 1 and the "a"
-        add(pluck(NOTE(bass[bar]), .35, .5), t + k * spb / 1.5 if k else t)
-    if b % 4 == 0:
-        add(pad([NOTE(m) for m in prog[bar]], 2.05, .04), t)
-        if t > 14: add(pluck(NOTE(prog[bar][2] + 12), .6, .12), t, 1.0, .4)
-    t += spb; b += 1
+    # ---------- Main groove: 120 bpm from 9.3 to ~31 ----------
+    prog = [(57, 60, 64), (53, 57, 60), (48, 52, 55), (55, 59, 62)]  # Am F C G
+    bass = [45, 41, 36, 43]
+    beat0, spb = 9.3, .5
+    t = beat0; b = 0
+    while t < 31.0:
+        bar = (b // 4) % 4
+        if t >= 10.3:  # let the logo breathe one bar, then drums
+            add(kick(), t)
+            if b % 2 == 1: add(snare(), t, .7)
+            add(hat(), t + spb / 2, 1.0, .3)
+            if b % 4 == 3: add(hat(True), t + spb * .75, .8, -.3)
+        for k in (0, .75):  # bass on 1 and the "a"
+            add(pluck(NOTE(bass[bar]), .35, .5), t + k * spb / 1.5 if k else t)
+        if b % 4 == 0:
+            add(pad([NOTE(m) for m in prog[bar]], 2.05, .04), t)
+            if t > 14: add(pluck(NOTE(prog[bar][2] + 12), .6, .12), t, 1.0, .4)
+        t += spb; b += 1
 
-# ---------- Services / why / CTA accents ----------
-add(whoosh(.5), 14.1, .7)
-for i in range(4): add(whoosh(.35), 14.45 + i * .32, .45, -.5 + i * .33)
-for i in range(4): add(shimmer(), 16.4 + i * 1.05, .5)
-add(whoosh(.6, False), 21.5, .8)
-for t in (22.3, 23.1, 23.9): add(boom(.45), t, .6); add(pluck(NOTE(81), .3, .2), t + .15)
-add(whoosh(.6), 25.7, .7)
-add(boom(1.2), 26.3, 1.1)
-add(boom(.9), 27.25, .9); add(shimmer(), 27.4, 1.2)
-add(riser(1.2), 30.0, .4)
-add(boom(1.3), 31.0, .9)
+    # ---------- Services / why / CTA accents ----------
+    add(whoosh(.5), 14.1, .7)
+    for i in range(4): add(whoosh(.35), 14.45 + i * .32, .45, -.5 + i * .33)
+    for i in range(4): add(shimmer(), 16.4 + i * 1.05, .5)
+    add(whoosh(.6, False), 21.5, .8)
+    for t in (22.3, 23.1, 23.9): add(boom(.45), t, .6); add(pluck(NOTE(81), .3, .2), t + .15)
+    add(whoosh(.6), 25.7, .7)
+    add(boom(1.2), 26.3, 1.1)
+    add(boom(.9), 27.25, .9); add(shimmer(), 27.4, 1.2)
+    add(riser(1.2), 30.0, .4)
+    add(boom(1.3), 31.0, .9)
 
-# ---------- master ----------
-mix = np.stack([L, R], 1)
-fade = np.ones(N); fo = int(1.0 * SR); fade[-fo:] = np.linspace(1, 0, fo)
-mix *= fade[:, None]
-mix = np.tanh(mix * 1.1)  # soft-clip "glue"
-mix /= np.abs(mix).max() / .9
-out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'soundtrack.wav')
-with wave.open(out, 'wb') as w:
-    w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
-    w.writeframes((mix * 32767).astype('<i2').tobytes())
-print('wrote', out)
+
+
+def ad():
+    add(thunder(2.5), 0.0, 1.0)
+    add(thunder(2.0), 1.05, .9, .3)
+    for t, g in ((0.1, .9), (0.6, .7), (1.1, 1.0)): add(boom(.8), t, g)
+    add(pad([NOTE(45), NOTE(52)], 2.9, .05), 0)
+    add(kick(.6), 1.65); add(kick(.35), 1.83)
+    add(riser(1.0), 1.85, .8)
+    add(whoosh(.6, True), 2.25, 1.0)
+    add(riser(.7), 2.85, .5)
+    add(boom(1.4), 3.5, 1.2); add(snare(), 3.5, .6)
+    add(shimmer(), 4.3, 1.0); add(whoosh(.5), 3.8, .5)
+    prog = [(57, 60, 64), (53, 57, 60), (48, 52, 55), (55, 59, 62)]
+    bass = [45, 41, 36, 43]
+    t, b = 3.5, 0
+    while t < 14.6:
+        bar = (b // 4) % 4
+        if t >= 4.0:
+            add(kick(), t)
+            if b % 2 == 1: add(snare(), t, .7)
+            add(hat(), t + .25, 1.0, .3)
+            if b % 4 == 3: add(hat(True), t + .375, .8, -.3)
+        add(pluck(NOTE(bass[bar]), .35, .5), t)
+        add(pluck(NOTE(bass[bar]), .35, .4), t + .25)
+        if b % 4 == 0:
+            add(pad([NOTE(m) for m in prog[bar]], 2.05, .04), t)
+            add(pluck(NOTE(prog[bar][2] + 12), .6, .12), t, 1.0, .4)
+        t += .5; b += 1
+    add(whoosh(.4), 5.7, .6)
+    for i in range(4): add(whoosh(.35), 6.25 + i * .3, .5, -.5 + i * .33)
+    for i in range(4): add(shimmer(), 7.6 + i * .45, .5)
+    add(whoosh(.5, False), 9.55, .8)
+    add(boom(1.2), 10.1, 1.1)
+    add(boom(.8), 10.75, .8); add(boom(.9), 11.0, .9); add(shimmer(), 11.1, 1.2)
+    add(pluck(NOTE(81), .3, .25), 11.6); add(pluck(NOTE(88), .4, .25), 11.75)
+    add(boom(1.1), 14.2, .7)
+
+
+def master(dur, name):
+    n = int(dur * SR)
+    mix = np.stack([L[:n], R[:n]], 1)
+    fade = np.ones(n); fo = int(1.0 * SR); fade[-fo:] = np.linspace(1, 0, fo)
+    mix *= fade[:, None]
+    mix = np.tanh(mix * 1.1)  # soft-clip "glue"
+    mix /= np.abs(mix).max() / .9
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', name)
+    with wave.open(out, 'wb') as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((mix * 32767).astype('<i2').tobytes())
+    print('wrote', out)
+
+
+if __name__ == '__main__':
+    import sys
+    if '--ad' in sys.argv:
+        ad(); master(15.0, 'soundtrack-ad.wav')
+    else:
+        promo(); master(DUR, 'soundtrack.wav')

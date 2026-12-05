@@ -1,6 +1,6 @@
 // Renders index.html frame-by-frame into an MP4 (with soundtrack.wav if present).
-// Usage: node render.js [out.mp4]            full video
-//        node render.js --stills 1,9.6,16     PNG stills to ./stills
+// Usage: node render.js [--ad] [out.mp4]            full video (--ad = 15s vertical ad)
+//        node render.js [--ad] --stills 1,9.6,16     JPG stills to ./stills
 const { chromium } = require('playwright');
 const http = require('http');
 const fs = require('fs');
@@ -18,9 +18,10 @@ const server = http.createServer((req, res) => {
 
 (async () => {
   await new Promise(r => server.listen(0, r));
-  const url = `http://127.0.0.1:${server.address().port}/index.html?render`;
+  const AD = process.argv.includes('--ad');
+  const url = `http://127.0.0.1:${server.address().port}/index.html?render${AD ? '&ad' : ''}`;
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  const page = await browser.newPage({ viewport: AD ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 } });
   await page.goto(url);
   await page.evaluate(() => window.READY);
   const grab = t => page.evaluate(t => { window.render(t); return document.getElementById('c').toDataURL('image/jpeg', 0.95).split(',')[1]; }, t);
@@ -29,12 +30,12 @@ const server = http.createServer((req, res) => {
   if (si > -1) {
     fs.mkdirSync(path.join(ROOT, 'stills'), { recursive: true });
     for (const t of process.argv[si + 1].split(',').map(Number)) {
-      fs.writeFileSync(path.join(ROOT, 'stills', `t${t.toFixed(2)}.jpg`), Buffer.from(await grab(t), 'base64'));
+      fs.writeFileSync(path.join(ROOT, 'stills', `${AD ? 'ad-' : ''}t${t.toFixed(2)}.jpg`), Buffer.from(await grab(t), 'base64'));
     }
   } else {
-    const out = process.argv[2] || path.join(ROOT, 'high-rise-roofing-promo.mp4');
+    const out = process.argv.slice(2).find(a => a.endsWith('.mp4')) || path.join(ROOT, AD ? 'high-rise-roofing-ad-15s-vertical.mp4' : 'high-rise-roofing-promo.mp4');
     const { DUR, FPS } = await page.evaluate(() => ({ DUR: window.DUR, FPS: window.FPS }));
-    const audio = path.join(ROOT, 'assets', 'soundtrack.wav');
+    const audio = path.join(ROOT, 'assets', AD ? 'soundtrack-ad.wav' : 'soundtrack.wav');
     const args = ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-'];
     if (fs.existsSync(audio)) args.push('-i', audio, '-c:a', 'aac', '-b:a', '192k', '-shortest');
     args.push('-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out);
