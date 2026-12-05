@@ -418,7 +418,7 @@ function render(t) {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const [sx, sy] = shake(t); ctx.translate(sx, sy);
   if (AD) scenes(t);
-  else if (STORY) storyScenes(t);
+  else if (STORY) { storyScenes(t); if (GAME) gamePost(t); }
   else if (t < 3.2) sceneStorm(t);
   else if (t < 8.15) sceneProblems(t);
   else if (t < 14.2) sceneLogo(t);

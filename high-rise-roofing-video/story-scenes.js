@@ -51,6 +51,7 @@ function person(x, y, s, o = {}) {
 }
 function bubble(x, y, text, p, { size = 46, dir = 1, color = '#fff', ink = '#111' } = {}) {
   if (p <= 0) return;
+  if (GAME) return gameSubtitle(text, p, color === RED ? 'HIGH RISE' : (text === 'DAMAGE FOUND' ? 'ROOFER' : 'HOMEOWNER'));
   ctx.save(); ctx.font = `${size}px Anton`; ctx.letterSpacing = '1px';
   const lines = text.split('\n'), w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 70, h = lines.length * size * 1.15 + 44;
   const s = eBack(clamp(p)); ctx.translate(x, y); ctx.scale(s, s);
@@ -64,6 +65,7 @@ function bubble(x, y, text, p, { size = 46, dir = 1, color = '#fff', ink = '#111
 function caption(text, t0, t1, t, y = 960) {
   const p = eOut(prog(t, t0, t0 + .35)) * (1 - eIn(prog(t, t1 - .3, t1)));
   if (p <= 0) return;
+  if (GAME) { const o = GAME_OBJ[text]; return o ? gameObjective(o, p) : undefined; }
   ctx.save(); ctx.font = '58px Anton'; ctx.letterSpacing = '4px';
   const w = ctx.measureText(text).width + 110;
   ctx.globalAlpha = p; ctx.translate(W / 2, y + (1 - p) * 60);
@@ -315,7 +317,7 @@ function sceneArrive(t) {
   sky('#5aa7e6', '#cfe9fb'); cloud(200, 180, 1, '#fff'); cloud(1500, 140, .8, '#fff');
   houseExt(t, true);
   const ap = eOut(prog(t, 16.0, 16.9));
-  const tx = lerp(-500, 520, ap);
+  const stopX = GAME ? 625 : 520, tx = lerp(-500, stopX, ap);
   // dust on stop
   const dd = t - 16.85;
   if (dd > 0 && dd < 1.2) for (let i = 0; i < 10; i++) { const k = dd / 1.2; ctx.fillStyle = `rgba(200,190,175,${.6 * (1 - k)})`; ctx.beginPath(); ctx.arc(tx - 240 - i * 25 * k * 3 - rnd(i) * 40, 930 - rnd(i + 3) * 60 * k, 20 + k * 40 * rnd(i + 5), 0, 7); ctx.fill(); }
@@ -326,7 +328,7 @@ function sceneArrive(t) {
   // roofer
   if (t > 17.25) {
     const wk = prog(t, 17.3, 18.2), climb = prog(t, 18.9, 19.9);
-    let rx = lerp(700, 1000, wk), ry = 900;
+    let rx = lerp(stopX + 180, 1000, wk), ry = 900;
     if (climb > 0) { rx = lerp(1000, 1045, climb); ry = lerp(900, 640, climb); }
     person(rx, ry, .62, { dir: 1, shirt: '#c8101a', hat: true, vest: true, walk: wk > 0 && wk < 1 ? t * 14 : 0,
       armL: climb > 0 ? 2.6 + Math.sin(t * 12) * .3 : .15, armR: climb > 0 ? 2.6 - Math.sin(t * 12) * .3 : (t < 18.9 && t > 18.3 ? 1.3 : -.15) });
@@ -496,6 +498,7 @@ function sceneHappy(t) {
 }
 
 function storyScenes(t) {
+  SUBS = [];
   if (t < 6) sceneLeak(t);
   else if (t < 11) scenePhone(t);
   else if (t < 16) sceneDrive(t);
@@ -504,4 +507,131 @@ function storyScenes(t) {
   else if (t < 36.5) sceneHappy(t);
   else if (t < 40.5) sceneLogo(t - 28.4);   // logo reveal (promo timing 8.1 → 12.1)
   else sceneCTA(t - 14.3);                  // CTA (promo timing 26.2 → 32)
+}
+
+/* ===================== GAME STYLE (?story&game) =====================
+   An original open-world action-game look: sunset grade, letterboxed cutscenes,
+   mission title card, minimap HUD, objectives, XP pop-ups, "JOB COMPLETE". */
+const GAME = new URLSearchParams(location.search).has('game');
+const PINK = '#ff4f9a', ORANGE = '#ff9a3c', TEAL = '#21c2d6';
+let SUBN = 0, SUBS = [];
+const GAME_OBJ = {
+  'EVERY DRIP MEANS MORE DAMAGE': 'CALL A ROOFER', 'WE MOVE FAST — BEFORE THE DAMAGE SPREADS': 'REACH THE CUSTOMER FAST',
+  'ON SITE AND READY TO WORK': 'GET ON THE ROOF', 'THOROUGH ROOF INSPECTION': 'FIND THE DAMAGE', 'REMOVE DAMAGED SHINGLES': 'REMOVE DAMAGED SHINGLES',
+  'REPAIR THE DECK & WATERPROOF': 'REPAIR & WATERPROOF THE DECK', 'INSTALL NEW SHINGLES': 'INSTALL NEW SHINGLES', 'QUALITY CHECK — DONE RIGHT': 'PASS THE QUALITY CHECK',
+};
+const g2 = document.createElement('canvas'); g2.width = W; g2.height = H; const g2x = g2.getContext('2d');
+function gameSubtitle(text, p, speaker) { if (p > 0) SUBS.push([text, p, speaker]); }
+function drawSubtitle(text, p, speaker, y) {
+  const line = text.replace(/\n/g, ' ');
+  ctx.save(); ctx.globalAlpha = clamp(p * 3);
+  ctx.font = '44px Oswald'; ctx.letterSpacing = '1px'; ctx.textBaseline = 'middle';
+  const sw = ctx.measureText(speaker + ':  ').width; ctx.font = '500 44px Oswald';
+  const lw = ctx.measureText(line).width, x0 = W / 2 - (sw + lw) / 2;
+  ctx.shadowColor = 'rgba(0,0,0,.9)'; ctx.shadowBlur = 8; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,.85)';
+  ctx.font = '600 44px Oswald'; ctx.strokeText(speaker + ':', x0, y); ctx.fillStyle = speaker === 'HOMEOWNER' ? TEAL : PINK; ctx.fillText(speaker + ':', x0, y);
+  ctx.font = '500 44px Oswald'; ctx.strokeText(line, x0 + sw, y); ctx.fillStyle = '#fff'; ctx.fillText(line, x0 + sw, y);
+  ctx.restore();
+}
+function gameObjective(text, p) {
+  if (p <= 0) return;
+  ctx.save(); ctx.globalAlpha = p; ctx.translate((1 - p) * -80, 0);
+  ctx.font = '42px Anton'; ctx.letterSpacing = '2px'; const w = ctx.measureText(text).width + 60;
+  const g = ctx.createLinearGradient(50, 0, 50 + w, 0); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(50, 150, w + 80, 110);
+  ctx.fillStyle = PINK; ctx.fillRect(50, 150, 8, 110);
+  txt('OBJECTIVE', 80, 180, 28, PINK, { font: 'Oswald', weight: 600, align: 'left', spacing: 6 });
+  txt(text, 80, 228, 42, '#fff', { align: 'left', spacing: 2, shadow: 6 });
+  ctx.restore();
+}
+const XP = [[9.1, '+150 XP', 'CALL ANSWERED'], [16.9, '+200 XP', 'ARRIVED FAST'], [22.4, '+250 XP', 'DAMAGE FOUND'], [24.8, '+250 XP', 'TEAR-OFF'],
+  [27.2, '+250 XP', 'DECK SEALED'], [30.0, '+300 XP', 'SHINGLES INSTALLED'], [32.3, '+500 XP', 'QUALITY CHECK']];
+function hud(t) {
+  const a = clamp(Math.min(prog(t, 11, 11.4), 1 - prog(t, 32.3, 32.5)));
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha = a;
+  // minimap
+  const mx = 185, my = H - 200, R = 132;
+  ctx.save(); ctx.beginPath(); ctx.arc(mx, my, R, 0, 7); ctx.clip();
+  ctx.fillStyle = 'rgba(18,30,38,.88)'; ctx.fillRect(mx - R, my - R, R * 2, R * 2);
+  ctx.translate(mx, my); ctx.rotate(-.35 + Math.sin(t * .3) * .2);
+  const drive = t < 16.9 ? (t - 11) * 60 : 350;
+  ctx.fillStyle = '#2c4a3a'; for (let i = -3; i < 4; i++) for (let j = -3; j < 5; j++) ctx.fillRect(i * 90 + 12, j * 90 + 12 + (drive % 90), 66, 66);
+  ctx.strokeStyle = '#7a8a96'; ctx.lineWidth = 10;
+  for (let i = -3; i < 4; i++) { ctx.beginPath(); ctx.moveTo(i * 90, -400); ctx.lineTo(i * 90, 400); ctx.stroke(); }
+  for (let j = -4; j < 5; j++) { const y = j * 90 + (drive % 90); ctx.beginPath(); ctx.moveTo(-400, y); ctx.lineTo(400, y); ctx.stroke(); }
+  const ty = Math.max(-10, -380 + drive);
+  ctx.strokeStyle = PINK; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, ty); ctx.lineTo(90, ty); ctx.stroke();
+  ctx.fillStyle = RED2; ctx.beginPath(); ctx.arc(90, ty, 16 + Math.sin(t * 8) * 3, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(90, ty - 9); ctx.lineTo(80, ty + 1); ctx.lineTo(100, ty + 1); ctx.fill(); ctx.fillRect(84, ty, 12, 8);
+  ctx.restore();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(mx, my - 18); ctx.lineTo(mx + 13, my + 14); ctx.lineTo(mx, my + 7); ctx.lineTo(mx - 13, my + 14); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(mx, my, R, 0, 7); ctx.stroke();
+  txt('N', mx, my - R + 22, 26, '#fff', { font: 'Oswald', weight: 600 });
+  // energy bars
+  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(mx - R, my + R + 20, R * 2, 14);
+  ctx.fillStyle = '#4fdc6e'; ctx.fillRect(mx - R, my + R + 20, R * 1.25, 14); ctx.fillStyle = '#4aa3ff'; ctx.fillRect(mx - R + R * 1.3, my + R + 20, R * .7, 14);
+  // reputation (top-right)
+  const done = XP.filter(x => t >= x[0]).length, rep = clamp((2 + done) / 10);
+  ctx.globalAlpha = a * (1 - Math.min(prog(t, 19.8, 20.1), 1 - prog(t, 32.4, 32.6)));
+  txt('HIGH RISE ROOFING', W - 60, 60, 34, '#fff', { align: 'right', spacing: 3, shadow: 6 });
+  txt('REPUTATION', W - 60, 100, 24, PINK, { font: 'Oswald', weight: 600, align: 'right', spacing: 5, stroke: ['#000', 5] });
+  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(W - 420, 120, 360, 16);
+  const rg = ctx.createLinearGradient(W - 420, 0, W - 60, 0); rg.addColorStop(0, ORANGE); rg.addColorStop(1, PINK);
+  ctx.fillStyle = rg; ctx.fillRect(W - 420, 120, 360 * rep, 16);
+  ctx.restore();
+}
+function xpPops(t) {
+  XP.forEach(([t0, a, b]) => {
+    const p = prog(t, t0, t0 + 1.6); if (p <= 0 || p >= 1) return;
+    const al = Math.min(1, p * 6, (1 - p) * 4), y = 210 - eOut(p) * 30;
+    ctx.save(); ctx.globalAlpha = al;
+    txt(a, W - 60, y, 64, '#ffd34d', { align: 'right', spacing: 2, stroke: ['#000', 6] });
+    txt(b, W - 60, y + 50, 30, '#fff', { font: 'Oswald', weight: 600, align: 'right', spacing: 4, stroke: ['#000', 5] });
+    ctx.restore();
+  });
+}
+function gradText(s, x, y, size, c1, c2, opts = {}) {
+  ctx.save(); ctx.font = `${size}px Anton`; ctx.letterSpacing = (opts.spacing || 0) + 'px';
+  ctx.textAlign = opts.align || 'center'; ctx.textBaseline = 'middle';
+  const g = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2); g.addColorStop(0, c1); g.addColorStop(1, c2);
+  ctx.lineWidth = opts.stroke || 10; ctx.strokeStyle = '#000'; ctx.lineJoin = 'round'; ctx.strokeText(s, x, y);
+  ctx.fillStyle = g; ctx.fillText(s, x, y); ctx.restore();
+}
+function gamePost(t) {
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (t < 36.5) { // sunset color grade
+    g2x.clearRect(0, 0, W, H); g2x.drawImage(C, 0, 0);
+    ctx.filter = 'saturate(1.45) contrast(1.12) brightness(1.02)'; ctx.drawImage(g2, 0, 0); ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'soft-light';
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(255,70,150,.75)'); g.addColorStop(.5, 'rgba(255,150,60,.45)'); g.addColorStop(1, 'rgba(20,180,210,.6)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  // letterbox for cutscenes
+  const lb = t < 36.5 ? Math.max(1 - prog(t, 10.6, 11.0), prog(t, 32.4, 32.8)) * (t < 11 || t >= 32.4 ? 1 : 0) : 0;
+  if (lb > 0) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, 95 * lb); ctx.fillRect(0, H - 95 * lb, W, 95 * lb); }
+  if (t < 36.5) { hud(t); xpPops(t); }
+  SUBS.forEach(([s, p, sp], i) => drawSubtitle(s, p, sp, H - 150 - (SUBS.length - 1 - i) * 62));
+  // mission title card
+  const tp = Math.min(prog(t, .15, .6), 1 - prog(t, 2.1, 2.5));
+  if (tp > 0) {
+    ctx.save(); ctx.globalAlpha = tp; ctx.translate((1 - eOut(prog(t, .15, .6))) * -200, 0);
+    const bg = ctx.createLinearGradient(0, 0, 1100, 0); bg.addColorStop(0, 'rgba(0,0,0,.7)'); bg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = bg; ctx.fillRect(0, 700, 1200, 230);
+    txt('HIGH RISE ROOFING  •  MISSION 01', 90, 745, 34, PINK, { font: 'Oswald', weight: 600, align: 'left', spacing: 8 });
+    ctx.save(); ctx.translate(90, 845); ctx.transform(1, 0, -.12, 1, 0, 0); gradText('THE LEAK', 0, 0, 150, '#ffd34d', PINK, { align: 'left', spacing: 6 }); ctx.restore();
+    ctx.restore();
+  }
+  // job complete
+  const jp = prog(t, 34.3, 34.6), jo = prog(t, 36.0, 36.4);
+  if (jp > 0 && jo < 1) {
+    ctx.save(); ctx.globalAlpha = 1 - jo;
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 140 + (1 - eOut(jp)) * 70, W, 220 * eOut(jp));
+    ctx.translate(W / 2, 225); const s = lerp(1.6, 1, eOut(jp)); ctx.scale(s, s);
+    gradText('JOB COMPLETE', 0, 0, 140, '#ffe27a', ORANGE, { spacing: 8, stroke: 12 });
+    txt('+1,000 XP   •   REPUTATION UP   •   HAPPY CUSTOMER', 0, 100, 36, '#fff', { font: 'Oswald', weight: 600, spacing: 4, alpha: prog(t, 34.6, 34.9) });
+    ctx.restore();
+  }
+  ctx.restore();
 }

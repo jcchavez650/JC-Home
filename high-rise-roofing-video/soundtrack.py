@@ -288,6 +288,18 @@ def story(phone='4085006871'):
         t += .5; b += 1
 
 
+def game():
+    story()
+    add(boom(1.0), 0.2, .8); add(whoosh(.5, True), 0.0, .6)
+    for t0 in (9.1, 16.9, 22.4, 24.8, 27.2, 30.0, 32.3):      # XP chimes
+        for i, m in enumerate((76, 81, 88)): add(pluck(NOTE(m), .35, .22), t0 + i * .06, 1.0, .5)
+        add(shimmer(), t0, .5)
+    for i, m in enumerate((69, 73, 76, 81)):                   # job complete fanfare
+        add(pluck(NOTE(m), .7, .3), 34.3 + i * .09); add(pluck(NOTE(m + 12), .7, .15), 34.3 + i * .09)
+    add(boom(1.0), 34.3, .8); add(shimmer(), 34.4, 1.2)
+    add(pad([NOTE(57), NOTE(61), NOTE(64), NOTE(69)], 1.8, .05), 34.3)
+
+
 PHONE_FMT = '(408) 500-6871'
 
 
@@ -307,7 +319,9 @@ def master(dur, name):
 
 if __name__ == '__main__':
     import sys
-    if '--story' in sys.argv:
+    if '--game' in sys.argv:
+        game(); master(46.3, 'soundtrack-game.wav')
+    elif '--story' in sys.argv:
         story(); master(46.3, 'soundtrack-story.wav')
     elif '--ad' in sys.argv:
         ad(); master(15.0, 'soundtrack-ad.wav')
