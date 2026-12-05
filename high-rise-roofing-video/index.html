@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>High Rise Roofing — Promo</title>
+<style>
+  @font-face { font-family: 'Anton'; src: url('assets/Anton.ttf'); }
+  @font-face { font-family: 'Oswald'; src: url('assets/Oswald.ttf'); font-weight: 200 700; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { width: 100vw; height: 100vh; object-fit: contain; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+/* ===================== EDIT ME ===================== */
+const CONFIG = {
+  phone:   '',   // e.g. '(555) 123-4567'  — leave empty to show "CALL TODAY"
+  website: '',   // e.g. 'highriseroofing.com'
+  area:    '',   // e.g. 'Serving Dallas–Fort Worth'
+};
+/* =================================================== */
+
+const W = 1920, H = 1080, FPS = 30, DUR = 32;
+const C = document.getElementById('c');
+const ctx = C.getContext('2d');
+const RED = '#e3101b', RED2 = '#ff2a2a', STEEL = '#d9dde2', INK = '#07080a';
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, p) => a + (b - a) * p;
+const eOut = x => 1 - Math.pow(1 - x, 3);
+const eIn = x => x * x * x;
+const eInOut = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const eBack = x => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+/* ---------- assets ---------- */
+const IMG = {};
+function loadImg(name) {
+  return new Promise(res => { const im = new Image(); im.onload = () => { IMG[name] = im; res(); }; im.src = 'assets/' + name + '.png'; });
+}
+// Logo piece boxes in "logo units" (2000-wide artboard space)
+const BOX = {
+  logo: [270, 230, 1730, 920], roof: [350, 240, 1640, 545], word: [270, 548, 1730, 764],
+  roofing: [290, 770, 1700, 845], tagline: [290, 855, 1640, 915],
+};
+function piece(name, lx, ly, k, alpha = 1) {
+  const b = BOX[name];
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(IMG[name], lx + (b[0] - 270) * k, ly + (b[1] - 230) * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k);
+  ctx.globalAlpha = 1;
+}
+function pieceRect(name, lx, ly, k) {
+  const b = BOX[name];
+  return [lx + (b[0] - 270) * k, ly + (b[1] - 230) * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k];
+}
+
+// film grain tile
+const grain = document.createElement('canvas'); grain.width = grain.height = 256;
+{ const g = grain.getContext('2d'); const d = g.createImageData(256, 256);
+  for (let i = 0; i < d.data.length; i += 4) { const v = rnd(i * .37) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+  g.putImageData(d, 0, 0); }
+// offscreen for glint effects
+const off = document.createElement('canvas'); const octx = off.getContext('2d');
+
+/* ---------- impacts (camera shake + flash) ---------- */
+const IMPACTS = [
+  [0.55, 26], [1.35, 30], [3.4, 22], [4.4, 22], [5.4, 26], [8.15, 18], [9.3, 40],
+  [14.25, 10], [22.3, 14], [23.1, 14], [23.9, 14], [26.3, 30], [27.4, 18],
+];
+function shake(t) {
+  let x = 0, y = 0;
+  IMPACTS.forEach(([ti, a], i) => {
+    const d = t - ti; if (d < 0 || d > .45) return;
+    const k = a * Math.pow(1 - d / .45, 2);
+    x += Math.sin(d * 95 + i) * k; y += Math.cos(d * 77 + i * 2) * k;
+  });
+  return [x, y];
+}
+function flash(t) {
+  let a = 0;
+  IMPACTS.forEach(([ti, amp]) => { const d = t - ti; if (d >= 0 && d < .18) a = Math.max(a, (1 - d / .18) * clamp(amp / 60)); });
+  return a;
+}
+
+/* ---------- text helpers ---------- */
+function txt(s, x, y, size, color, { font = 'Anton', weight = '', align = 'center', spacing = 0, alpha = 1, stroke = null, shadow = 0, base = 'middle' } = {}) {
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.font = `${weight} ${size}px ${font}`;
+  ctx.letterSpacing = spacing + 'px';
+  ctx.textAlign = align; ctx.textBaseline = base;
+  if (shadow) { ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = shadow; ctx.shadowOffsetY = shadow / 3; }
+  if (stroke) { ctx.lineWidth = stroke[1]; ctx.strokeStyle = stroke[0]; ctx.lineJoin = 'round'; ctx.strokeText(s, x, y); }
+  ctx.fillStyle = color; ctx.fillText(s, x, y);
+  ctx.restore();
+}
+// slam-in text: scales from big to 1 with motion ghosts
+function slam(s, x, y, size, color, t0, t, opts = {}) {
+  const p = prog(t, t0, t0 + .28); if (p <= 0) return;
+  const sc = lerp(opts.from || 2.6, 1, eOut(p));
+  for (let g = 2; g >= 0; g--) {
+    const gs = g === 0 ? sc : sc * (1 + g * .12 * (1 - p));
+    const ga = g === 0 ? clamp(p * 3) : .25 * (1 - p);
+    if (ga <= 0) continue;
+    ctx.save(); ctx.translate(x, y); ctx.scale(gs, gs);
+    txt(s, 0, 0, size, color, { ...opts, alpha: ga * (opts.alpha ?? 1) });
+    ctx.restore();
+  }
+}
+
+/* ---------- background pieces ---------- */
+function bgDark(t, tint = 0) {
+  const g = ctx.createRadialGradient(W / 2, H * .45, 50, W / 2, H / 2, W * .75);
+  g.addColorStop(0, `rgb(${30 + tint * 60},${14},${16})`);
+  g.addColorStop(1, INK);
+  ctx.fillStyle = g; ctx.fillRect(-60, -60, W + 120, H + 120);
+}
+function rain(t, alpha = 1, n = 280) {
+  ctx.save(); ctx.strokeStyle = `rgba(190,205,225,${.32 * alpha})`; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const sp = 1500 + rnd(i + 3) * 900;
+    const y = ((rnd(i + 1) * (H + 200) + t * sp) % (H + 200)) - 100;
+    const x = ((rnd(i) * (W + 400) - t * sp * .22) % (W + 400) + W + 400) % (W + 400) - 200;
+    const len = 30 + rnd(i + 9) * 40;
+    ctx.moveTo(x, y); ctx.lineTo(x - len * .22, y + len);
+  }
+  ctx.stroke(); ctx.restore();
+}
+function bolt(seed, x0, alpha) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = '#fff'; ctx.shadowColor = '#9fc3ff'; ctx.shadowBlur = 40; ctx.lineWidth = 5;
+  ctx.beginPath(); let x = x0, y = -20; ctx.moveTo(x, y);
+  for (let i = 0; i < 14; i++) { x += (rnd(seed + i) - .5) * 120; y += 50 + rnd(seed + i + 50) * 25; ctx.lineTo(x, y); }
+  ctx.stroke(); ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+}
+function rays(t, alpha) {
+  ctx.save(); ctx.translate(W / 2, H * .42); ctx.rotate(t * .12);
+  for (let i = 0; i < 18; i++) {
+    ctx.rotate(Math.PI * 2 / 18);
+    ctx.fillStyle = `rgba(227,16,27,${(i % 2 ? .05 : .09) * alpha})`;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(1500, -110); ctx.lineTo(1500, 110); ctx.fill();
+  }
+  ctx.restore();
+}
+function embers(t, alpha, n = 70) {
+  ctx.save();
+  for (let i = 0; i < n; i++) {
+    const sp = 40 + rnd(i * 3) * 90;
+    const y = H + 40 - ((rnd(i * 7) * (H + 80) + t * sp) % (H + 80));
+    const x = rnd(i * 11) * W + Math.sin(t * .8 + i) * 30;
+    const r = 1 + rnd(i * 13) * 3;
+    ctx.fillStyle = `rgba(255,${60 + rnd(i) * 80},40,${alpha * (.35 + .5 * rnd(i * 17))})`;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+}
+function sparks(t, t0, x0, y0, n, seed, spread = 1) {
+  const d = t - t0; if (d < 0 || d > 1.4) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) {
+    const a = rnd(seed + i) * Math.PI * 2, v = (300 + rnd(seed + i * 3) * 900) * spread;
+    const life = .5 + rnd(seed + i * 5) * .9; if (d > life) continue;
+    const x = x0 + Math.cos(a) * v * d, y = y0 + Math.sin(a) * v * d * .7 + 900 * d * d;
+    const vx = Math.cos(a) * v, vy = Math.sin(a) * v * .7 + 1800 * d;
+    const k = 1 - d / life;
+    ctx.strokeStyle = `rgba(255,${150 + 100 * k},${60 * k},${k})`; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - vx * .025, y - vy * .025); ctx.stroke();
+  }
+  ctx.restore();
+}
+function shockwave(t, t0, x, y, maxR = 900) {
+  const p = prog(t, t0, t0 + .7); if (p <= 0 || p >= 1) return;
+  ctx.save(); ctx.strokeStyle = `rgba(255,60,60,${(1 - p) * .8})`; ctx.lineWidth = 18 * (1 - p) + 2;
+  ctx.beginPath(); ctx.ellipse(x, y, maxR * eOut(p), maxR * eOut(p) * .45, 0, 0, 7); ctx.stroke(); ctx.restore();
+}
+function stripes(t, alpha) {
+  ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = 'rgba(255,255,255,.035)';
+  const off = (t * 120) % 160;
+  for (let x = -H - 200 + off; x < W + 200; x += 160) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 60, 0); ctx.lineTo(x + 60 + H * .6, H); ctx.lineTo(x + H * .6, H); ctx.fill();
+  }
+  ctx.restore();
+}
+function slashWipe(p, color = RED) { // diagonal panel sweeping across screen
+  if (p <= 0 || p >= 1) return;
+  const x = lerp(-W * 1.2, W * 1.2, eInOut(p));
+  ctx.save(); ctx.fillStyle = color;
+  ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + W, 0); ctx.lineTo(x + W - 400, H); ctx.lineTo(x - 400, H); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.globalAlpha = .9;
+  ctx.beginPath(); ctx.moveTo(x + W, 0); ctx.lineTo(x + W + 30, 0); ctx.lineTo(x + W - 370, H); ctx.lineTo(x + W - 400, H); ctx.fill();
+  ctx.restore();
+}
+
+/* ---------- icons (stroke draw-on) ---------- */
+function icon(kind, cx, cy, p, color = '#fff') {
+  ctx.save(); ctx.translate(cx, cy); ctx.strokeStyle = color; ctx.lineWidth = 9; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const L = 900; ctx.setLineDash([L * p, L]);
+  ctx.beginPath();
+  if (kind === 'house') { ctx.moveTo(-75, 0); ctx.lineTo(0, -65); ctx.lineTo(75, 0); ctx.moveTo(-50, -20); ctx.lineTo(-50, 60); ctx.lineTo(50, 60); ctx.lineTo(50, -20); ctx.moveTo(-15, 60); ctx.lineTo(-15, 20); ctx.lineTo(15, 20); ctx.lineTo(15, 60); }
+  if (kind === 'hammer') { ctx.moveTo(-50, 65); ctx.lineTo(25, -10); ctx.moveTo(-5, -55); ctx.lineTo(30, -20); ctx.lineTo(60, -50); ctx.lineTo(25, -85); ctx.closePath(); }
+  if (kind === 'bolt') { ctx.moveTo(15, -75); ctx.lineTo(-40, 10); ctx.lineTo(5, 10); ctx.lineTo(-15, 75); ctx.lineTo(45, -15); ctx.lineTo(0, -15); ctx.closePath(); }
+  if (kind === 'search') { ctx.arc(-12, -12, 48, -Math.PI / 4, Math.PI * 1.75); ctx.moveTo(22, 22); ctx.lineTo(65, 65); ctx.moveTo(-35, -12); ctx.lineTo(-17, 6); ctx.lineTo(14, -28); }
+  ctx.stroke(); ctx.restore();
+}
+function check(cx, cy, p, s = 1) {
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
+  ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(0, 0, 42 * eBack(clamp(p * 2)), 0, 7); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 10; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.setLineDash([120 * clamp(p * 2 - .6), 200]);
+  ctx.beginPath(); ctx.moveTo(-18, 2); ctx.lineTo(-4, 17); ctx.lineTo(20, -14); ctx.stroke();
+  ctx.restore();
+}
+function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+
+/* ===================== SCENES ===================== */
+function sceneStorm(t) { // 0 – 3.2
+  bgDark(t, 0);
+  const fl = Math.max(t > .3 ? Math.max(0, 1 - (t - .3) / .25) : 0, t > 1.25 ? Math.max(0, 1 - (t - 1.25) / .3) : 0, t > 2.5 ? Math.max(0, 1 - (t - 2.5) / .2) * .6 : 0);
+  ctx.fillStyle = `rgba(200,215,255,${fl * .35})`; ctx.fillRect(-60, -60, W + 120, H + 120);
+  bolt(11, 1450, t > .3 ? 1 - (t - .3) / .3 : 0);
+  bolt(77, 420, t > 1.25 ? 1 - (t - 1.25) / .35 : 0);
+  bolt(131, 1100, t > 2.5 ? (1 - (t - 2.5) / .25) * .7 : 0);
+  rain(t, 1);
+  const out = prog(t, 2.9, 3.2);
+  ctx.save(); ctx.globalAlpha = 1 - out;
+  slam('IS YOUR ROOF', W / 2, 420, 170, '#fff', .55, t, { spacing: 6, shadow: 30 });
+  slam('READY FOR THE NEXT STORM?', W / 2, 610, 120, RED2, 1.35, t, { spacing: 4, shadow: 30, stroke: ['#000', 6] });
+  ctx.restore();
+}
+function sceneProblems(t) { // 3.2 – 8.1
+  bgDark(t, .25); rain(t, .45, 140);
+  const words = [['LEAKS.', 3.4], ['MISSING SHINGLES.', 4.4], ['STORM DAMAGE.', 5.4]];
+  words.forEach(([w, t0], i) => {
+    if (t < t0) return;
+    const next = words[i + 1] ? words[i + 1][1] : 6.5;
+    const nn = words[i + 2] ? words[i + 2][1] : 6.5;
+    const up = eInOut(prog(t, next, next + .35));
+    const gone = i < 2 ? eOut(prog(t, nn - .1, nn + .15)) : 0;
+    if (gone >= 1) return;
+    const y = 540 - up * 260 - gone * 120;
+    // red bar behind
+    const bp = eOut(prog(t, t0 - .05, t0 + .25));
+    ctx.save(); ctx.globalAlpha = (1 - up * .75) * (1 - gone);
+    ctx.fillStyle = RED; ctx.beginPath();
+    const bw = 1500 * bp; ctx.moveTo(W / 2 - bw / 2 + 40, y - 105); ctx.lineTo(W / 2 + bw / 2 + 40, y - 105); ctx.lineTo(W / 2 + bw / 2 - 40, y + 105); ctx.lineTo(W / 2 - bw / 2 - 40, y + 105); ctx.fill();
+    slam(w, W / 2, y + 8, 170, '#fff', t0, t, { spacing: 6, from: 2.2 });
+    ctx.restore();
+  });
+  // tagline
+  const pt = prog(t, 6.55, 6.9);
+  if (pt > 0) {
+    ctx.save(); ctx.globalAlpha = pt;
+    txt("DON'T WAIT UNTIL IT'S TOO LATE.", W / 2, 640 + (1 - eOut(pt)) * 60, 92, '#fff', { spacing: 5, shadow: 20 });
+    ctx.restore();
+  }
+  slashWipe(prog(t, 7.45, 8.15));
+}
+const LOGO_K = .96, LX = W / 2 - 1460 * LOGO_K / 2, LY = 175;
+function sceneLogo(t) { // 8.1 – 14.2
+  bgDark(t, .55);
+  rays(t, eOut(prog(t, 8.2, 9.5)));
+  embers(t, eOut(prog(t, 8.4, 10)));
+  const zoom = 1 + (t - 8.1) * .012;
+  ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H / 2);
+  // roof: reveal from center outward
+  const rp = eOut(prog(t, 8.25, 9.15));
+  if (rp > 0) {
+    const [x, y, w, h] = pieceRect('roof', LX, LY, LOGO_K);
+    ctx.save(); ctx.beginPath(); ctx.rect(x + w / 2 - w / 2 * rp, y - 20, w * rp, h + 40); ctx.clip();
+    ctx.shadowColor = 'rgba(255,40,40,.6)'; ctx.shadowBlur = 40 * (1 - rp) + 10;
+    piece('roof', LX, LY + (1 - rp) * 40, LOGO_K); ctx.restore();
+  }
+  sparks(t, 8.3, LX + 700 * LOGO_K, LY + 120, 50, 400, .7);
+  // HIGH RISE word slam + glint
+  const wp = prog(t, 9.3 - .22, 9.3);
+  if (wp > 0) {
+    const [x, y, w, h] = pieceRect('word', LX, LY, LOGO_K);
+    off.width = Math.ceil(w) + 2; off.height = Math.ceil(h) + 2;
+    octx.clearRect(0, 0, off.width, off.height); octx.globalCompositeOperation = 'source-over';
+    octx.drawImage(IMG.word, 0, 0, w, h);
+    [10.0, 12.6].forEach(g0 => {
+      const gp = prog(t, g0, g0 + .7);
+      if (gp > 0 && gp < 1) {
+        octx.globalCompositeOperation = 'source-atop';
+        const gx = lerp(-300, w + 300, gp);
+        const gr = octx.createLinearGradient(gx - 140, 0, gx + 140, 0);
+        gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, 'rgba(255,255,255,.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        octx.fillStyle = gr; octx.save(); octx.transform(1, 0, -.4, 1, 0, 0); octx.fillRect(-200, 0, w + 800, h); octx.restore();
+      }
+    });
+    const sc = lerp(1.9, 1, eIn(wp));
+    ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.scale(sc, sc);
+    ctx.globalAlpha = clamp(wp * 2); ctx.drawImage(off, -w / 2, -h / 2); ctx.restore();
+  }
+  shockwave(t, 9.3, W / 2, LY + 430 * LOGO_K);
+  sparks(t, 9.3, W / 2, LY + 430 * LOGO_K, 120, 900, 1.2);
+  // ROOFING: expand from center
+  const fp = eOut(prog(t, 9.75, 10.35));
+  if (fp > 0) {
+    const [x, y, w, h] = pieceRect('roofing', LX, LY, LOGO_K);
+    ctx.save(); ctx.beginPath(); ctx.rect(x + w / 2 - w / 2 * fp, y - 10, w * fp, h + 20); ctx.clip();
+    piece('roofing', LX, LY, LOGO_K, fp); ctx.restore();
+  }
+  // tagline wipe left→right
+  const tp = prog(t, 10.6, 11.6);
+  if (tp > 0) {
+    const [x, y, w, h] = pieceRect('tagline', LX, LY, LOGO_K);
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y - 10, w * tp, h + 20); ctx.clip(); piece('tagline', LX, LY, LOGO_K); ctx.restore();
+    if (tp < 1) { ctx.fillStyle = RED2; ctx.fillRect(x + w * tp - 3, y - 6, 6, h + 12); }
+  }
+  ctx.restore();
+  // exit: zoom-through flash
+  const ex = prog(t, 13.75, 14.2);
+  if (ex > 0) { ctx.fillStyle = `rgba(0,0,0,${eIn(ex)})`; ctx.fillRect(-60, -60, W + 120, H + 120); }
+}
+const SERVICES = [
+  ['house', 'ROOF', 'REPLACEMENT'], ['hammer', 'ROOF', 'REPAIRS'],
+  ['bolt', 'STORM DAMAGE', '& INSURANCE CLAIMS'], ['search', 'FREE', 'INSPECTIONS'],
+];
+function sceneServices(t) { // 14.2 – 22.2
+  bgDark(t, .2); stripes(t, 1);
+  const hp = eOut(prog(t, 14.25, 14.7));
+  const exitP = eIn(prog(t, 21.6, 22.2));
+  ctx.save(); ctx.globalAlpha = 1 - exitP;
+  // header
+  ctx.fillStyle = RED; ctx.fillRect(lerp(-800, 160, hp), 118, 14, 110);
+  txt('WHAT WE DO', lerp(-700, 200, hp), 175, 110, '#fff', { align: 'left', spacing: 6 });
+  txt('ROOFING DONE RIGHT — THE FIRST TIME.', lerp(-700, 820, hp) + 20, 182, 40, STEEL, { font: 'Oswald', weight: 500, align: 'left', spacing: 3, alpha: prog(t, 14.6, 15) });
+  // cards
+  const cw = 380, ch = 520, gap = 40, x0 = (W - (cw * 4 + gap * 3)) / 2, y0 = 300;
+  SERVICES.forEach(([ic, a, b], i) => {
+    const t0 = 14.6 + i * .32;
+    const p = prog(t, t0, t0 + .55); if (p <= 0) return;
+    const ex = eIn(prog(t, 21.5 + i * .06, 22.0 + i * .06));
+    const x = x0 + i * (cw + gap), y = y0 + (1 - eBack(p)) * 500 - ex * 900;
+    const hl = Math.max(0, 1 - Math.abs(t - (16.6 + i * 1.05)) / .55); // highlight pulse
+    ctx.save(); ctx.globalAlpha *= clamp(p * 2);
+    ctx.translate(x + cw / 2, y + ch / 2); ctx.scale(1 + hl * .06, 1 + hl * .06); ctx.translate(-cw / 2, -ch / 2);
+    const g = ctx.createLinearGradient(0, 0, 0, ch); g.addColorStop(0, '#1d1f24'); g.addColorStop(1, '#0d0e11');
+    ctx.shadowColor = hl > 0 ? `rgba(255,30,30,${.8 * hl})` : 'rgba(0,0,0,.6)'; ctx.shadowBlur = 30 + hl * 50;
+    roundRect(0, 0, cw, ch, 24); ctx.fillStyle = g; ctx.fill(); ctx.shadowBlur = 0;
+    ctx.lineWidth = 3 + hl * 4; ctx.strokeStyle = `rgba(${140 + 115 * hl},${70 - 50 * hl},${70 - 50 * hl},1)`; ctx.stroke();
+    ctx.fillStyle = RED; roundRect(0, 0, cw, 10, [24, 24, 0, 0]); ctx.fill();
+    // icon disc
+    ctx.fillStyle = `rgba(227,16,27,${.15 + hl * .5})`; ctx.beginPath(); ctx.arc(cw / 2, 165, 100, 0, 7); ctx.fill();
+    icon(ic, cw / 2, 165, eOut(prog(t, t0 + .3, t0 + 1.1)), '#fff');
+    txt(a, cw / 2, 345, a.length > 6 ? 54 : 70, '#fff', { spacing: 3 });
+    txt(b, cw / 2, 410, b.length > 12 ? 30 : 46, b.length > 12 ? STEEL : RED2, { font: b.length > 12 ? 'Oswald' : 'Anton', weight: b.length > 12 ? 600 : '', spacing: 3 });
+    ctx.restore();
+  });
+  ctx.restore();
+}
+const WHY = [['QUALITY MATERIALS', 22.3], ['HONEST, UPFRONT PRICING', 23.1], ['BUILT TO LAST', 23.9]];
+function sceneWhy(t) { // 22.2 – 26.2
+  bgDark(t, .35); stripes(t, 1.4); embers(t, .6, 40);
+  const out = eIn(prog(t, 25.7, 26.2));
+  txt('WHY HIGH RISE?', W / 2 - out * W, 190, 80, RED2, { spacing: 10, alpha: eOut(prog(t, 22.2, 22.5)) });
+  WHY.forEach(([w, t0], i) => {
+    const p = prog(t, t0, t0 + .4); if (p <= 0) return;
+    const y = 360 + i * 190;
+    const x = lerp(W + 400, 440, eBack(p)) + out * (i % 2 ? W : -W) * 1.2;
+    check(x - 80, y, prog(t, t0 + .1, t0 + .6), 1.25);
+    txt(w, x + 10, y + 5, 112, '#fff', { align: 'left', spacing: 4, shadow: 20 });
+  });
+}
+function sceneCTA(t) { // 26.2 – 32
+  bgDark(t, .6); rays(t, .8); embers(t, 1);
+  // logo top
+  const lp = eOut(prog(t, 26.25, 26.75));
+  const k = .52, lx = W / 2 - 1460 * k / 2, ly = 40 - (1 - lp) * 300;
+  ctx.save(); ctx.globalAlpha = lp; ['roof', 'word', 'roofing', 'tagline'].forEach(n => piece(n, lx, ly, k)); ctx.restore();
+  shockwave(t, 26.3, W / 2, 220, 700);
+  slam('GET YOUR', W / 2, 520, 80, '#fff', 26.9, t, { spacing: 12, from: 1.8 });
+  const pulse = 1 + Math.sin(Math.max(0, t - 28.2) * 6.5) * .025 * prog(t, 28.2, 28.6);
+  ctx.save(); ctx.translate(W / 2, 640); ctx.scale(pulse, pulse);
+  slam('FREE ROOF INSPECTION', 0, 0, 150, RED2, 27.25, t, { spacing: 5, stroke: ['#000', 8], shadow: 30 });
+  ctx.restore();
+  sparks(t, 27.4, W / 2, 640, 90, 1300, 1.1);
+  // button
+  const bp = eBack(prog(t, 27.9, 28.4));
+  if (bp > 0) {
+    const label = CONFIG.phone ? `CALL ${CONFIG.phone}` : 'CALL TODAY';
+    ctx.save(); ctx.font = '64px Anton'; ctx.letterSpacing = '5px';
+    const bw = ctx.measureText(label).width + 140, bh = 120;
+    ctx.translate(W / 2, 830); const bs = bp * (1 + Math.sin(t * 7) * .03 * prog(t, 28.6, 29));
+    ctx.scale(bs, bs);
+    ctx.shadowColor = 'rgba(255,30,30,.8)'; ctx.shadowBlur = 40 + Math.sin(t * 7) * 20;
+    roundRect(-bw / 2, -bh / 2, bw, bh, 60); const g = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2);
+    g.addColorStop(0, '#ff3434'); g.addColorStop(1, '#b8000a'); ctx.fillStyle = g; ctx.fill();
+    ctx.shadowBlur = 0; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.stroke();
+    // shine sweep across button
+    ctx.clip(); const sx = lerp(-bw, bw, ((t - 28.6) % 2) / 1.1);
+    const sg = ctx.createLinearGradient(sx - 80, 0, sx + 80, 0);
+    sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(.5, 'rgba(255,255,255,.45)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sg; ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
+    txt(label, 0, 4, 64, '#fff', { spacing: 5 });
+    ctx.restore();
+  }
+  const sub = [CONFIG.website, CONFIG.area].filter(Boolean).join('   •   ');
+  if (sub) txt(sub.toUpperCase(), W / 2, 960, 42, STEEL, { font: 'Oswald', weight: 600, spacing: 6, alpha: prog(t, 28.6, 29.1) });
+  // end fade
+  const f = prog(t, 31.3, 32);
+  if (f > 0) { ctx.fillStyle = `rgba(0,0,0,${f})`; ctx.fillRect(-60, -60, W + 120, H + 120); }
+}
+
+/* ===================== MASTER ===================== */
+function render(t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const [sx, sy] = shake(t); ctx.translate(sx, sy);
+  if (t < 3.2) sceneStorm(t);
+  else if (t < 8.15) sceneProblems(t);
+  else if (t < 14.2) sceneLogo(t);
+  else if (t < 22.2) sceneServices(t);
+  else if (t < 26.2) sceneWhy(t);
+  else sceneCTA(t);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // impact flash
+  const fa = flash(t); if (fa > 0) { ctx.fillStyle = `rgba(255,255,255,${fa * .55})`; ctx.fillRect(0, 0, W, H); }
+  // vignette + grain
+  const v = ctx.createRadialGradient(W / 2, H / 2, H * .45, W / 2, H / 2, W * .72);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.65)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.globalAlpha = .05; ctx.globalCompositeOperation = 'overlay';
+  const ox = Math.floor(rnd(Math.floor(t * FPS)) * 256), oy = Math.floor(rnd(Math.floor(t * FPS) + 5) * 256);
+  ctx.fillStyle = ctx.createPattern(grain, 'repeat'); ctx.translate(-ox, -oy); ctx.fillRect(0, 0, W + 256, H + 256); ctx.restore();
+}
+
+window.READY = (async () => {
+  await Promise.all(['logo', 'roof', 'word', 'roofing', 'tagline'].map(loadImg));
+  await Promise.all([document.fonts.load('100px Anton'), document.fonts.load('600 40px Oswald')]);
+  window.render = render; window.DUR = DUR; window.FPS = FPS;
+  if (!location.search.includes('render')) {
+    const start = performance.now();
+    const loop = () => { render(((performance.now() - start) / 1000) % DUR); requestAnimationFrame(loop); };
+    loop();
+  }
+})();
+</script>
+</body>
+</html>

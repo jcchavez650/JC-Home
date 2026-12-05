@@ -1,0 +1,171 @@
+"""Synthesizes assets/soundtrack.wav, timed to the hits in index.html.
+Everything is generated from scratch (no samples), so it is royalty-free.
+Requires numpy + scipy."""
+import numpy as np
+from scipy.signal import butter, sosfilt
+import wave, os
+
+SR, DUR = 44100, 32.0
+N = int(SR * DUR)
+rng = np.random.default_rng(7)
+L = np.zeros(N); R = np.zeros(N)
+
+
+def filt(x, kind, f, order=2):
+    return sosfilt(butter(order, f, kind, fs=SR, output='sos'), x)
+
+
+def add(sig, t, gain=1.0, pan=0.0):
+    i = int(t * SR)
+    if i >= N: return
+    sig = sig[:N - i] * gain
+    L[i:i + len(sig)] += sig * (1 - pan) ** .5 * 1.0
+    R[i:i + len(sig)] += sig * (1 + pan) ** .5 * 1.0
+
+
+def env(n, a, d):  # attack / exponential decay
+    t = np.arange(n) / SR
+    return np.minimum(t / max(a, 1e-4), 1) * np.exp(-t / d)
+
+
+def kick(g=1.0):
+    n = int(.5 * SR); t = np.arange(n) / SR
+    f = 45 + 110 * np.exp(-t * 28)
+    return np.sin(2 * np.pi * np.cumsum(f) / SR) * env(n, .002, .16) * g
+
+
+def snare():
+    n = int(.3 * SR); t = np.arange(n) / SR
+    nz = filt(rng.standard_normal(n), 'bandpass', [1200, 7000]) * env(n, .001, .07)
+    tone = np.sin(2 * np.pi * 190 * t) * env(n, .001, .05)
+    return nz * .9 + tone * .5
+
+
+def hat(open_=False):
+    n = int(.25 * SR)
+    return filt(rng.standard_normal(n), 'highpass', 8000) * env(n, .001, .09 if open_ else .025) * .35
+
+
+def boom(size=1.0):  # cinematic impact
+    n = int(3 * SR); t = np.arange(n) / SR
+    sub = np.sin(2 * np.pi * np.cumsum(32 + 60 * np.exp(-t * 6)) / SR) * env(n, .003, .9 * size)
+    crack = filt(rng.standard_normal(n), 'lowpass', 3000) * env(n, .001, .25 * size)
+    return (sub * 1.1 + crack * .7) * size
+
+
+def thunder(d=3.0):
+    n = int(d * SR)
+    x = filt(rng.standard_normal(n), 'lowpass', 400, 4)
+    rum = np.abs(filt(rng.standard_normal(n), 'lowpass', 6)) * 8
+    return x * env(n, .02, d / 3) * (0.4 + rum) * 2.5
+
+
+def whoosh(d=.6, up=True):
+    n = int(d * SR); t = np.arange(n) / SR
+    x = rng.standard_normal(n)
+    out = np.zeros(n); seg = 512
+    for s in range(0, n, seg):  # sweeping band-pass
+        p = s / n if up else 1 - s / n
+        fc = 300 + 5000 * p ** 2
+        out[s:s + seg] = filt(x[max(0, s - 2048):s + seg], 'bandpass', [fc * .6, fc * 1.6])[-len(x[s:s + seg]):]
+    shape = np.sin(np.pi * np.clip(t / d, 0, 1)) ** 2
+    return out * shape * .8
+
+
+def riser(d):
+    n = int(d * SR); t = np.arange(n) / SR
+    f = 120 * 2 ** (4 * t / d)
+    tone = np.sign(np.sin(2 * np.pi * np.cumsum(f) / SR)) * .15
+    nz = whoosh(d, True)
+    return (filt(tone, 'lowpass', 2500) + nz) * (t / d) ** 2
+
+
+def shimmer():
+    n = int(1.2 * SR); t = np.arange(n) / SR
+    s = sum(np.sin(2 * np.pi * f * t) for f in (1760, 2637, 3520, 4186))
+    return s * env(n, .01, .3) * .07
+
+
+def pluck(freq, d=.45, g=.25):
+    n = int(d * SR); t = np.arange(n) / SR
+    saw = 2 * ((freq * t) % 1) - 1 + 2 * ((freq * 1.007 * t) % 1) - 1
+    return filt(saw, 'lowpass', 900) * env(n, .003, .12) * g
+
+
+def pad(freqs, d, g=.05):
+    n = int(d * SR); t = np.arange(n) / SR
+    x = sum(2 * ((f * k * t) % 1) - 1 for f in freqs for k in (1, 1.004, .996))
+    x = filt(x, 'lowpass', 1400)
+    fade = np.minimum(1, np.minimum(t / .4, (d - t) / .4))
+    return x * fade * g
+
+
+NOTE = lambda m: 440 * 2 ** ((m - 69) / 12)
+
+# ---------- Intro: storm ----------
+add(thunder(3.5), 0.0, .6)
+add(thunder(2.5), 0.3, 1.0, -.3)
+add(thunder(2.5), 1.25, 1.0, .3)
+add(thunder(2.0), 2.5, .7)
+for t in (0.55, 1.35): add(boom(.8), t, .9)
+add(pad([NOTE(45), NOTE(52)], 3.3, .05), 0)
+
+# ---------- Problems ----------
+for t in (3.4, 4.4, 5.4): add(boom(.7), t, .85); add(whoosh(.35, True), t - .3, .6)
+for i in range(int((6.5 - 3.4) / .5)):  # heartbeat kicks
+    t = 3.4 + i * .5
+    add(kick(.8), t); add(kick(.45), t + .18)
+add(pad([NOTE(45), NOTE(48), NOTE(52)], 4.4, .045), 3.2)
+add(riser(1.6), 6.55, .9)
+add(whoosh(.7, True), 7.45, 1.0)
+add(boom(.7), 8.15, .7)
+
+# ---------- Logo reveal ----------
+add(riser(1.0), 8.3, .5)
+add(boom(1.4), 9.3, 1.2)
+add(snare(), 9.3, .6)
+for t in (10.0, 12.6): add(shimmer(), t, 1.0)
+add(whoosh(.5), 9.75, .5); add(whoosh(.9, False), 10.6, .35)
+
+# ---------- Main groove: 120 bpm from 9.3 to ~31 ----------
+prog = [(57, 60, 64), (53, 57, 60), (48, 52, 55), (55, 59, 62)]  # Am F C G
+bass = [45, 41, 36, 43]
+beat0, spb = 9.3, .5
+t = beat0; b = 0
+while t < 31.0:
+    bar = (b // 4) % 4
+    if t >= 10.3:  # let the logo breathe one bar, then drums
+        add(kick(), t)
+        if b % 2 == 1: add(snare(), t, .7)
+        add(hat(), t + spb / 2, 1.0, .3)
+        if b % 4 == 3: add(hat(True), t + spb * .75, .8, -.3)
+    for k in (0, .75):  # bass on 1 and the "a"
+        add(pluck(NOTE(bass[bar]), .35, .5), t + k * spb / 1.5 if k else t)
+    if b % 4 == 0:
+        add(pad([NOTE(m) for m in prog[bar]], 2.05, .04), t)
+        if t > 14: add(pluck(NOTE(prog[bar][2] + 12), .6, .12), t, 1.0, .4)
+    t += spb; b += 1
+
+# ---------- Services / why / CTA accents ----------
+add(whoosh(.5), 14.1, .7)
+for i in range(4): add(whoosh(.35), 14.45 + i * .32, .45, -.5 + i * .33)
+for i in range(4): add(shimmer(), 16.4 + i * 1.05, .5)
+add(whoosh(.6, False), 21.5, .8)
+for t in (22.3, 23.1, 23.9): add(boom(.45), t, .6); add(pluck(NOTE(81), .3, .2), t + .15)
+add(whoosh(.6), 25.7, .7)
+add(boom(1.2), 26.3, 1.1)
+add(boom(.9), 27.25, .9); add(shimmer(), 27.4, 1.2)
+add(riser(1.2), 30.0, .4)
+add(boom(1.3), 31.0, .9)
+
+# ---------- master ----------
+mix = np.stack([L, R], 1)
+fade = np.ones(N); fo = int(1.0 * SR); fade[-fo:] = np.linspace(1, 0, fo)
+mix *= fade[:, None]
+mix = np.tanh(mix * 1.1)  # soft-clip "glue"
+mix /= np.abs(mix).max() / .9
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'soundtrack.wav')
+with wave.open(out, 'wb') as w:
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
+    w.writeframes((mix * 32767).astype('<i2').tobytes())
+print('wrote', out)
