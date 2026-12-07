@@ -344,6 +344,37 @@ def real3d():
         t += .5; b += 1
 
 
+def veo():
+    add(pad([NOTE(45), NOTE(51)], 20, .04), 0)
+    add(boom(.8), .6, .8); add(boom(1.0), 1.3, 1.0)
+    for k in range(7): add(plink(), 4.4 + k * 1.1, .5, .2)
+    for i in range(int((19.9 - 11) / .9)):                     # heartbeat as he discovers the leak
+        t = 11 + i * .9; add(kick(.55), t); add(kick(.3), t + .2)
+    add(whoosh(.5), 19.6, .6)
+    add(pad([NOTE(45), NOTE(48), NOTE(52)], 9.4, .035), 19.9)
+    add(pluck(NOTE(76), .3, .2), 20.5); add(pluck(NOTE(81), .4, .2), 20.65); add(shimmer(), 20.6, .6)
+    add(riser(1.6), 27.7, .7); add(whoosh(.6), 29.0, .9)
+    add(boom(1.2), 29.6, 1.1); add(boom(.8), 29.9, .8)
+    add(whoosh(.4), 33.4, .4); add(shimmer(), 37.6, .5)
+    add(whoosh(.6, True), 39.8, .9)
+    add(boom(1.2), 40.4, 1.1); add(boom(.8), 41.05, .8); add(boom(.9), 41.3, .9); add(shimmer(), 41.4, 1.2)
+    add(pluck(NOTE(81), .3, .25), 41.9); add(pluck(NOTE(88), .4, .25), 42.05)
+    prog = [(57, 60, 64), (53, 57, 60), (48, 52, 55), (55, 59, 62)]
+    bass = [45, 41, 36, 43]
+    t, b = 29.6, 0
+    while t < 45.0:
+        bar = (b // 4) % 4
+        add(kick(), t)
+        if b % 2 == 1: add(snare(), t, .65)
+        add(hat(), t + .25, .9, .3)
+        if b % 4 == 3: add(hat(True), t + .375, .7, -.3)
+        add(pluck(NOTE(bass[bar]), .35, .45), t); add(pluck(NOTE(bass[bar]), .35, .35), t + .375)
+        if b % 4 == 0:
+            add(pad([NOTE(m) for m in prog[bar]], 2.05, .04), t)
+            add(pluck(NOTE(prog[bar][2] + 12), .6, .12), t, 1.0, .4)
+        t += .5; b += 1
+
+
 PHONE_FMT = '(408) 500-6871'
 
 
@@ -363,7 +394,9 @@ def master(dur, name):
 
 if __name__ == '__main__':
     import sys
-    if '--real' in sys.argv:
+    if '--veo' in sys.argv:
+        veo(); master(45.3, 'soundtrack-veo-music.wav')
+    elif '--real' in sys.argv:
         real3d(); master(47.8, 'soundtrack-3d.wav')
     elif '--game' in sys.argv:
         game(); master(46.3, 'soundtrack-game.wav')
