@@ -5,7 +5,7 @@
 - `high-rise-roofing-story.mp4`: 46s animated story (leak, call, fast response, repair steps, happy customer, logo), 1920x1080
 - `high-rise-roofing-story-game-style.mp4`: the same story in an original action-video-game style (sunset color grade, minimap, objectives, XP pop-ups, "JOB COMPLETE")
 - `high-rise-roofing-3d.mp4`: 48s 3D version (modeled house, street, branded van, rain, sun and shadows, shingle-by-shingle repair) rendered with three.js
-- `high-rise-roofing-veo-vertical.mp4`: 45s vertical ad built from the realistic Google Veo footage, with titles, phone number, logo, music and end card
+- `high-rise-roofing-veo-vertical.mp4`: 59s vertical ad built from the realistic Google Veo footage (leak, call, van, repair, happy customer), with titles, phone number, logo, music and end card
 - `VEO-PROMPTS.md`: Google Veo prompt kit
 - `AI-VIDEO-PROMPTS.md`: shot-by-shot prompts for making a photorealistic version with an AI video tool
 

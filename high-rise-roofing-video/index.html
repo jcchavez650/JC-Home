@@ -27,7 +27,7 @@ const AD = VEO || new URLSearchParams(location.search).has('ad');        // 15s 
 const STORY = new URLSearchParams(location.search).has('story');  // ~46s leak → repair story
 const REAL = new URLSearchParams(location.search).has('real');    // 3D realistic cut
 window.REAL3D_READY = new Promise(r => { window.__real3dResolve = r; });
-const W = AD ? 1080 : 1920, H = AD ? 1920 : 1080, FPS = 30, DUR = VEO ? 45.3 : AD ? 15 : STORY ? 46.3 : REAL ? 47.8 : 32;
+const W = AD ? 1080 : 1920, H = AD ? 1920 : 1080, FPS = 30, DUR = VEO ? 59.4 : AD ? 15 : STORY ? 46.3 : REAL ? 47.8 : 32;
 const C = document.getElementById('c'); C.width = W; C.height = H;
 const ctx = C.getContext('2d');
 const RED = '#e3101b', RED2 = '#ff2a2a', STEEL = '#d9dde2', INK = '#07080a';
@@ -72,7 +72,7 @@ const off = document.createElement('canvas'); const octx = off.getContext('2d');
 
 /* ---------- impacts (camera shake + flash) ---------- */
 const IMPACTS = VEO ? [
-  [0.6, 14], [1.3, 20], [29.6, 22], [29.9, 16], [40.4, 26], [41.05, 18], [41.3, 24],
+  [0.6, 14], [1.3, 20], [25.6, 22], [25.9, 16], [43.9, 22], [46.6, 10], [54.5, 26], [55.15, 18], [55.4, 24],
 ] : REAL ? [
   [1.0, 10], [3.3, 14], [13.0, 20], [31.2, 26], [39.2, 40], [42.1, 30], [43.05, 18],
 ] : STORY ? [
