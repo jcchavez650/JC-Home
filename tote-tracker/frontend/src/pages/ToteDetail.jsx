@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import QRCode from 'qrcode';
 import ToteIcon from '../components/ToteIcon.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
+import { supabase, fnUrl, SUPABASE_ANON_KEY } from '../lib/supabase.js';
 import LangToggle from '../components/LangToggle.jsx';
 
 const ALL_TAGS = ['Garage', 'Kitchen', 'Bedroom', 'Office', 'Holiday', 'Tools', 'Clothes', 'Sports', 'Electronics', 'Other'];
@@ -10,12 +12,14 @@ const ALL_TAGS = ['Garage', 'Kitchen', 'Bedroom', 'Office', 'Holiday', 'Tools', 
 export default function ToteDetail({ theme, onToggleTheme }) {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, apiFetch } = useAuth();
+  const { user } = useAuth();
   const { t } = useLang();
 
   const canEdit = user?.role === 'editor' || user?.role === 'admin';
 
   const [tote, setTote] = useState(null);
+  const [qrDataUrl, setQrDataUrl] = useState(null);
+  const [photoUrls, setPhotoUrls] = useState({});
   const [uploading, setUploading] = useState(false);
   const [pendingScan, setPendingScan] = useState(null);
   const [savingScan, setSavingScan] = useState(false);
@@ -25,42 +29,45 @@ export default function ToteDetail({ theme, onToggleTheme }) {
   const [editingTote, setEditingTote] = useState(false);
   const [editForm, setEditForm] = useState({});
   const [editingItem, setEditingItem] = useState(null);
-  const [shareUrl, setShareUrl] = useState(null);
   const [copied, setCopied] = useState(false);
   const fileRef = useRef();
   const cameraRef = useRef();
 
   useEffect(() => { fetchTote(); }, [id]);
 
-  // Upgrade older totes to a scannable URL QR the first time the QR tab is opened
+  // Generate the QR image whenever the share token changes
   useEffect(() => {
-    if (tab === 'qr' && canEdit && tote && !tote.share_token) regenerateQr();
-  }, [tab, tote?.share_token]);
-
-  async function regenerateQr() {
-    const res = await apiFetch(`/api/totes/${id}/regenerate-qr`, { method: 'POST' });
-    if (res.ok) {
-      const data = await res.json();
-      setTote(prev => ({ ...prev, ...data }));
+    if (tote?.share_token) {
+      const url = `${window.location.origin}/share/${tote.share_token}`;
+      QRCode.toDataURL(url, { width: 300, margin: 1 }).then(setQrDataUrl).catch(() => setQrDataUrl(null));
+    } else {
+      setQrDataUrl(null);
     }
-  }
+  }, [tote?.share_token]);
 
   async function fetchTote() {
-    const res = await apiFetch(`/api/totes/${id}`);
-    if (res.ok) {
-      const data = await res.json();
-      setTote(data);
-      setEditForm({ label: data.label, location: data.location || '', tags: data.tags || [] });
+    const { data } = await supabase
+      .from('totes').select('*, items(*), photos(*)').eq('id', id).single();
+    if (!data) return;
+    data.items = (data.items || []).sort((a, b) => a.name.localeCompare(b.name));
+    data.photos = (data.photos || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    setTote(data);
+    setEditForm({ label: data.label, location: data.location || '', tags: data.tags || [] });
+    // Signed URLs for private photos
+    const urls = {};
+    for (const p of data.photos) {
+      const { data: signed } = await supabase.storage.from('tote-photos').createSignedUrl(p.path, 3600);
+      if (signed?.signedUrl) urls[p.id] = signed.signedUrl;
     }
+    setPhotoUrls(urls);
   }
 
-  // Shrink big phone photos before upload — the AI vision API caps images at ~5 MB,
-  // and smaller images upload and analyze faster. Falls back to the original on error.
+  // Shrink big phone photos before upload — the AI vision API caps images at ~5 MB.
   async function downscaleImage(file, maxDim = 1568, quality = 0.85) {
     try {
       const bitmap = await createImageBitmap(file);
       const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-      if (scale === 1 && file.size < 3 * 1024 * 1024) return file; // already small enough
+      if (scale === 1 && file.size < 3 * 1024 * 1024) return file;
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(bitmap.width * scale);
       canvas.height = Math.round(bitmap.height * scale);
@@ -72,21 +79,36 @@ export default function ToteDetail({ theme, onToggleTheme }) {
     }
   }
 
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+
   async function analyzePhoto(file) {
     setUploading(true);
     try {
       const optimized = await downscaleImage(file);
-      const fd = new FormData();
-      fd.append('photo', optimized, 'scan.jpg');
-      const res = await apiFetch(`/api/analyze/${id}`, { method: 'POST', body: fd });
+      const image_base64 = await blobToBase64(optimized);
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch(fnUrl('analyze'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${session?.access_token}`,
+        },
+        body: JSON.stringify({ image_base64, media_type: 'image/jpeg' }),
+      });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        // Don't save yet — stage the detected items for the user to review
-        const data = await res.json();
         const items = (data.items || []).map((it, idx) => ({ ...it, _id: `scan-${Date.now()}-${idx}` }));
-        setPendingScan({ items, photo_filename: data.photo_filename });
+        setPendingScan({ items, blob: optimized });
       } else {
-        const err = await res.json().catch(() => ({}));
-        alert(t('detail.analysisFailed') + (err.error || t('detail.unknown')));
+        alert(t('detail.analysisFailed') + (data.error || t('detail.unknown')));
       }
     } catch (e) { alert(t('detail.uploadFailed') + e.message); }
     setUploading(false);
@@ -95,42 +117,51 @@ export default function ToteDetail({ theme, onToggleTheme }) {
   function removePendingItem(localId) {
     setPendingScan(p => ({ ...p, items: p.items.filter(i => i._id !== localId) }));
   }
-
   function updatePendingItem(localId, patch) {
-    setPendingScan(p => ({
-      ...p,
-      items: p.items.map(i => i._id === localId ? { ...i, ...patch } : i),
-    }));
+    setPendingScan(p => ({ ...p, items: p.items.map(i => i._id === localId ? { ...i, ...patch } : i) }));
   }
-
-  function cancelScan() {
-    setPendingScan(null);
-  }
+  function cancelScan() { setPendingScan(null); }
 
   async function confirmScan() {
     setSavingScan(true);
     try {
-      const res = await apiFetch(`/api/analyze/${id}/confirm`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items: pendingScan.items.map(({ name, quantity, notes }) => ({ name, quantity, notes })),
-          photo_filename: pendingScan.photo_filename,
-        }),
-      });
-      if (res.ok) { setPendingScan(null); await fetchTote(); setTab('items'); }
-      else { const err = await res.json().catch(() => ({})); alert(t('detail.analysisFailed') + (err.error || t('detail.unknown'))); }
+      // Upload the scan photo to Storage and record it
+      if (pendingScan.blob) {
+        const path = `${id}/${Date.now()}.jpg`;
+        const { error: upErr } = await supabase.storage.from('tote-photos')
+          .upload(path, pendingScan.blob, { contentType: 'image/jpeg' });
+        if (!upErr) await supabase.from('photos').insert({ tote_id: id, path });
+      }
+
+      // Merge detected items into the tote (sum quantity for matching names)
+      const existing = tote.items || [];
+      const toInsert = [];
+      for (const it of pendingScan.items) {
+        const name = it.name.trim();
+        if (!name) continue;
+        const match = existing.find(e => e.name.toLowerCase().trim() === name.toLowerCase());
+        if (match) {
+          await supabase.from('items').update({ quantity: match.quantity + (it.quantity || 1) }).eq('id', match.id);
+        } else {
+          toInsert.push({ tote_id: id, name, quantity: it.quantity || 1, notes: it.notes || null });
+        }
+      }
+      if (toInsert.length) await supabase.from('items').insert(toInsert);
+
+      setPendingScan(null);
+      await fetchTote();
+      setTab('items');
     } catch (e) { alert(t('detail.uploadFailed') + e.message); }
     setSavingScan(false);
   }
 
   async function saveTote(e) {
     e.preventDefault();
-    await apiFetch(`/api/totes/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(editForm),
-    });
+    await supabase.from('totes').update({
+      label: editForm.label.trim() || tote.label,
+      location: editForm.location.trim() || null,
+      tags: editForm.tags || [],
+    }).eq('id', id);
     setEditingTote(false);
     fetchTote();
   }
@@ -138,53 +169,43 @@ export default function ToteDetail({ theme, onToggleTheme }) {
   async function addItem(e) {
     e.preventDefault();
     if (!newItem.trim()) return;
-    await apiFetch(`/api/totes/${id}/items`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newItem.trim() }),
-    });
+    await supabase.from('items').insert({ tote_id: id, name: newItem.trim(), quantity: 1 });
     setNewItem('');
     fetchTote();
   }
 
   async function saveItem(item) {
-    await apiFetch(`/api/totes/${id}/items/${item.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(item),
-    });
+    await supabase.from('items')
+      .update({ name: item.name, quantity: item.quantity, notes: item.notes }).eq('id', item.id);
     setEditingItem(null);
     fetchTote();
   }
 
   async function deleteItem(itemId) {
-    await apiFetch(`/api/totes/${id}/items/${itemId}`, { method: 'DELETE' });
+    await supabase.from('items').delete().eq('id', itemId);
     fetchTote();
   }
 
   async function deleteTote() {
     if (!confirm(t('detail.confirmDelete'))) return;
-    await apiFetch(`/api/totes/${id}`, { method: 'DELETE' });
+    await supabase.from('totes').delete().eq('id', id);
     navigate('/');
   }
 
   async function getShareLink() {
-    const res = await apiFetch(`/api/totes/${id}/share`, { method: 'POST' });
-    const { token } = await res.json();
-    const url = `${window.location.origin}/share/${token}`;
-    setShareUrl(url);
+    const token = crypto.randomUUID();
+    await supabase.from('totes').update({ share_token: token }).eq('id', id);
+    fetchTote();
     setTab('share');
   }
 
   async function revokeShare() {
-    await apiFetch(`/api/totes/${id}/share`, { method: 'DELETE' });
-    setShareUrl(null);
+    await supabase.from('totes').update({ share_token: null }).eq('id', id);
     fetchTote();
   }
 
   function copyShareUrl() {
-    const u = shareUrl || `${window.location.origin}/share/${tote.share_token}`;
-    navigator.clipboard.writeText(u);
+    navigator.clipboard.writeText(`${window.location.origin}/share/${tote.share_token}`);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -218,7 +239,7 @@ export default function ToteDetail({ theme, onToggleTheme }) {
 
       <div className="print-label">
         <div className="print-label-inner">
-          {tote.qr_code && <img src={tote.qr_code} alt="QR" style={{ width: 160, height: 160 }} />}
+          {qrDataUrl && <img src={qrDataUrl} alt="QR" style={{ width: 160, height: 160 }} />}
           <div className="print-label-text">
             <div className="print-label-title">{tote.label}</div>
             {tote.location && <div className="print-label-loc">📍 {tote.location}</div>}
@@ -332,7 +353,7 @@ export default function ToteDetail({ theme, onToggleTheme }) {
           </div>
         )}
 
-        {/* Scan review — confirm/remove detected items before saving */}
+        {/* Scan review — confirm/remove/edit detected items before saving */}
         {canEdit && pendingScan && (
           <div className="camera-section">
             <div className="section-label">{t('detail.reviewTitle')}</div>
@@ -440,14 +461,14 @@ export default function ToteDetail({ theme, onToggleTheme }) {
         {tab === 'qr' && (
           <div className="section qr-box">
             <div className="section-label">{t('detail.qrTitle')}</div>
-            {tote.qr_code && (
+            {qrDataUrl ? (
               <>
                 <div className="qr-wrap">
-                  <img src={tote.qr_code} alt="QR Code" className="qr-img" />
+                  <img src={qrDataUrl} alt="QR Code" className="qr-img" />
                 </div>
                 <div className="qr-label">{t('detail.scanToAccess')}</div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <a href={tote.qr_code} download={`tote-${tote.label}-qr.png`}
+                  <a href={qrDataUrl} download={`tote-${tote.label}-qr.png`}
                     className="btn btn-ghost btn-sm" style={{ textDecoration: 'none', flex: 1 }}>
                     {t('detail.download')}
                   </a>
@@ -456,8 +477,17 @@ export default function ToteDetail({ theme, onToggleTheme }) {
                   </button>
                 </div>
                 {canEdit && (
-                  <button className="btn btn-ghost btn-sm btn-full" style={{ marginTop: 8 }} onClick={regenerateQr}>
+                  <button className="btn btn-ghost btn-sm btn-full" style={{ marginTop: 8 }} onClick={getShareLink}>
                     ↻ {t('detail.updateQr')}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="empty-items">{t('detail.noShareLink')}</div>
+                {canEdit && (
+                  <button className="btn btn-primary btn-full" style={{ marginTop: 12 }} onClick={getShareLink}>
+                    {t('detail.generateShareLink')}
                   </button>
                 )}
               </>
@@ -475,7 +505,7 @@ export default function ToteDetail({ theme, onToggleTheme }) {
               <div className="photo-grid">
                 {tote.photos.map(photo => (
                   <div key={photo.id}>
-                    <img src={`/uploads/${photo.filename}`} alt="Tote photo" className="photo-thumb"
+                    <img src={photoUrls[photo.id]} alt="Tote photo" className="photo-thumb"
                       onError={e => { e.target.style.display = 'none'; }} />
                     <div className="photo-date">{new Date(photo.created_at).toLocaleDateString()}</div>
                   </div>
@@ -489,9 +519,9 @@ export default function ToteDetail({ theme, onToggleTheme }) {
         {tab === 'share' && (
           <div className="section">
             <div className="section-label">{t('detail.shareTote')}</div>
-            {shareUrl || tote.share_token ? (
+            {tote.share_token ? (
               <>
-                <div className="share-url">{shareUrl || `${window.location.origin}/share/${tote.share_token}`}</div>
+                <div className="share-url">{`${window.location.origin}/share/${tote.share_token}`}</div>
                 <div className="share-hint">{t('detail.shareHint')}</div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={copyShareUrl}>

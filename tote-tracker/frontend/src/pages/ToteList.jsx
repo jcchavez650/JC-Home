@@ -3,12 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import ToteIcon from '../components/ToteIcon.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
+import { supabase } from '../lib/supabase.js';
 import LangToggle from '../components/LangToggle.jsx';
 
 const ALL_TAGS = ['Garage', 'Kitchen', 'Bedroom', 'Office', 'Holiday', 'Tools', 'Clothes', 'Sports', 'Electronics', 'Other'];
 
 export default function ToteList({ theme, onToggleTheme }) {
-  const { user, logout, apiFetch } = useAuth();
+  const { user, logout } = useAuth();
   const { t } = useLang();
   const [totes, setTotes] = useState([]);
   const [search, setSearch] = useState('');
@@ -26,30 +27,60 @@ export default function ToteList({ theme, onToggleTheme }) {
   useEffect(() => {
     if (!search.trim()) { setSearchResults(null); return; }
     const timer = setTimeout(async () => {
-      const res = await apiFetch(`/api/totes/search?q=${encodeURIComponent(search)}`);
-      setSearchResults(await res.json());
+      const safe = search.replace(/[,()%*]/g, ' ').trim();
+      const { data } = await supabase
+        .from('items')
+        .select('id, name, quantity, notes, tote_id, totes(label, location)')
+        .or(`name.ilike.%${safe}%,notes.ilike.%${safe}%`)
+        .order('name')
+        .limit(50);
+      setSearchResults((data || []).map(r => ({
+        ...r, tote_label: r.totes?.label, tote_location: r.totes?.location,
+      })));
     }, 300);
     return () => clearTimeout(timer);
   }, [search]);
 
   async function fetchTotes() {
-    const res = await apiFetch('/api/totes');
-    if (res.ok) setTotes(await res.json());
+    const { data } = await supabase
+      .from('totes')
+      .select('*, items(count)')
+      .order('updated_at', { ascending: false });
+    setTotes((data || []).map(x => ({ ...x, item_count: x.items?.[0]?.count ?? 0 })));
   }
 
   async function createTote(e) {
     e.preventDefault();
     if (!form.label.trim()) return;
     setLoading(true);
-    await apiFetch('/api/totes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
+    await supabase.from('totes').insert({
+      label: form.label.trim(),
+      location: form.location.trim() || null,
+      tags: form.tags,
     });
     setForm({ label: '', location: '', tags: [] });
     setShowModal(false);
     setLoading(false);
     fetchTotes();
+  }
+
+  async function exportCsv() {
+    const { data } = await supabase
+      .from('totes')
+      .select('label, location, tags, items(name, quantity, notes)')
+      .order('label');
+    const rows = [['Tote', 'Location', 'Tags', 'Item', 'Quantity', 'Notes']];
+    for (const tt of data || []) {
+      const tags = Array.isArray(tt.tags) ? tt.tags.join('; ') : '';
+      if (!tt.items?.length) rows.push([tt.label, tt.location || '', tags, '', '', '']);
+      else for (const it of tt.items) rows.push([tt.label, tt.location || '', tags, it.name, it.quantity, it.notes || '']);
+    }
+    const esc = v => { const s = String(v ?? '').replace(/"/g, '""'); return /^[=+\-@\t\r]/.test(s) ? `"'${s}"` : `"${s}"`; };
+    const csv = rows.map(r => r.map(esc).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'tote-inventory.csv'; a.click();
+    URL.revokeObjectURL(url);
   }
 
   function toggleTag(tag) {
@@ -117,7 +148,7 @@ export default function ToteList({ theme, onToggleTheme }) {
           <div className="status-dot" />
           <div className="status-item">{t('list.totes')}: <span className="status-val">{totes.length}</span></div>
           <div className="status-item">{t('common.items')}: <span className="status-val">{totalItems}</span></div>
-          {canEdit && <a href="/api/totes/export" className="status-export">{t('list.exportCsv')}</a>}
+          {canEdit && <button className="status-export" style={{ background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }} onClick={exportCsv}>{t('list.exportCsv')}</button>}
         </div>
       )}
 

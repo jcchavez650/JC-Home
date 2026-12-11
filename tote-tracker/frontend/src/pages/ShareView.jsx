@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { useLang } from '../context/LangContext.jsx';
+import { supabase } from '../lib/supabase.js';
 import LangToggle from '../components/LangToggle.jsx';
 import ToteIcon from '../components/ToteIcon.jsx';
 
@@ -12,10 +13,11 @@ export default function ShareView({ theme, onToggleTheme }) {
   const [search, setSearch] = useState('');
 
   useEffect(() => {
-    fetch(`/api/totes/share/${token}`)
-      .then(r => r.ok ? r.json() : Promise.reject())
-      .then(setTote)
-      .catch(() => setError(true));
+    supabase.rpc('get_shared_tote', { p_token: token })
+      .then(({ data, error }) => {
+        if (error || !data) setError(true);
+        else setTote(data);
+      });
   }, [token]);
 
   const items = tote?.items || [];

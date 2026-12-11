@@ -1,0 +1,11 @@
+# Netlify deploy config for the Supabase version of Tote Tracker
+[build]
+  base = "tote-tracker/frontend"
+  command = "npm run build"
+  publish = "tote-tracker/frontend/dist"
+
+# SPA fallback so client-side routes (/tote/:id, /share/:token, /admin) work
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

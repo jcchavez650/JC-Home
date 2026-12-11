@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
+import { supabase } from '../lib/supabase.js';
 import LangToggle from '../components/LangToggle.jsx';
 import ToteIcon from '../components/ToteIcon.jsx';
 import useTheme from '../hooks/useTheme.js';
@@ -19,9 +20,8 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    fetch('/api/auth/registration-status')
-      .then(r => r.json())
-      .then(d => setRegistrationOpen(d.open))
+    supabase.rpc('registration_open')
+      .then(({ data }) => setRegistrationOpen(data === true))
       .catch(() => setRegistrationOpen(false));
   }, []);
 

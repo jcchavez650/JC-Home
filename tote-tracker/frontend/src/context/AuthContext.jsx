@@ -1,64 +1,64 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { supabase, fnUrl, SUPABASE_ANON_KEY } from '../lib/supabase.js';
 
 const AuthContext = createContext(null);
 
-// The JWT lives in an httpOnly cookie set by the server, so it is never
-// accessible to JavaScript. Every request just needs credentials:'include'
-// so the browser attaches the cookie.
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(null); // profile: { id, email, name, role }
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetch('/api/auth/me', { credentials: 'include' })
-      .then(r => r.ok ? r.json() : Promise.reject())
-      .then(u => setUser(u))
-      .catch(() => setUser(null))
-      .finally(() => setLoading(false));
+  const loadProfile = useCallback(async (session) => {
+    if (!session?.user) { setUser(null); return; }
+    const { data } = await supabase
+      .from('profiles').select('id,email,name,role').eq('id', session.user.id).single();
+    setUser(data || { id: session.user.id, email: session.user.email, name: session.user.email, role: 'viewer' });
   }, []);
 
-  const login = useCallback(async (email, password) => {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+  useEffect(() => {
+    let active = true;
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!active) return;
+      await loadProfile(data.session);
+      setLoading(false);
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-    setUser(data.user);
-    return data.user;
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      loadProfile(session);
+    });
+    return () => { active = false; sub.subscription.unsubscribe(); };
+  }, [loadProfile]);
+
+  const login = useCallback(async (email, password) => {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.toLowerCase().trim(), password,
+    });
+    if (error) {
+      throw new Error(/invalid login/i.test(error.message) ? 'Invalid email or password' : error.message);
+    }
   }, []);
 
   const register = useCallback(async (email, name, password) => {
-    const res = await fetch('/api/auth/register', {
+    // The register Edge Function enforces invite-only and makes the first user admin
+    const res = await fetch(fnUrl('register'), {
       method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      },
       body: JSON.stringify({ email, name, password }),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-    setUser(data.user);
-    return data.user;
-  }, []);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Registration failed');
+    await login(email, password);
+  }, [login]);
 
   const logout = useCallback(async () => {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
-    } catch { /* ignore network errors on logout */ }
+    await supabase.auth.signOut();
     setUser(null);
   }, []);
 
-  // Authenticated fetch — cookie is attached automatically; auto-logout on 401
-  const apiFetch = useCallback(async (url, options = {}) => {
-    const res = await fetch(url, { ...options, credentials: 'include' });
-    if (res.status === 401) setUser(null);
-    return res;
-  }, []);
-
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, apiFetch }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, supabase }}>
       {children}
     </AuthContext.Provider>
   );

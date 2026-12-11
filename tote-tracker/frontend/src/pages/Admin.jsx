@@ -2,7 +2,24 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
+import { supabase, fnUrl, SUPABASE_ANON_KEY } from '../lib/supabase.js';
 import LangToggle from '../components/LangToggle.jsx';
+
+// Call an admin Edge Function with the current session token
+async function callAdminFn(name, body) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const res = await fetch(fnUrl(name), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${session?.access_token}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+}
 
 const ROLES = ['viewer', 'editor', 'admin'];
 
@@ -15,7 +32,7 @@ const ROLE_INFO = {
 const BLANK_USER = { email: '', name: '', password: '', role: 'viewer' };
 
 export default function Admin({ theme, onToggleTheme }) {
-  const { user, apiFetch } = useAuth();
+  const { user } = useAuth();
   const { t } = useLang();
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
@@ -41,30 +58,23 @@ export default function Admin({ theme, onToggleTheme }) {
   }, [user]);
 
   async function fetchUsers() {
-    const res = await apiFetch('/api/users');
-    if (res.ok) setUsers(await res.json());
+    const { data } = await supabase
+      .from('profiles').select('id,email,name,role,created_at').order('created_at');
+    if (data) setUsers(data);
     setLoading(false);
   }
 
   async function fetchSettings() {
-    const res = await apiFetch('/api/users/settings');
-    if (res.ok) {
-      const data = await res.json();
-      setRegistrationOpen(data.open_registration === 'true');
-    }
+    const { data } = await supabase.from('settings').select('value').eq('key', 'open_registration').single();
+    setRegistrationOpen(data?.value === 'true');
   }
 
   async function toggleRegistration() {
     setSettingsLoading(true);
-    const res = await apiFetch('/api/users/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ open_registration: !registrationOpen }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setRegistrationOpen(data.open_registration === 'true');
-    }
+    const next = !registrationOpen;
+    const { error: e } = await supabase.from('settings')
+      .update({ value: next ? 'true' : 'false' }).eq('key', 'open_registration');
+    if (!e) setRegistrationOpen(next);
     setSettingsLoading(false);
   }
 
@@ -79,16 +89,11 @@ export default function Admin({ theme, onToggleTheme }) {
     e.preventDefault();
     setEditError('');
     setEditLoading(true);
-    const body = { name: editForm.name, role: editForm.role };
+    const body = { action: 'update', id: editingId, name: editForm.name, role: editForm.role };
     if (editForm.password) body.password = editForm.password;
-    const res = await apiFetch(`/api/users/${editingId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    if (!res.ok) { setEditError(data.error); setEditLoading(false); return; }
-    setUsers(u => u.map(x => x.id === editingId ? data : x));
+    const { ok, data } = await callAdminFn('admin-manage-user', body);
+    if (!ok) { setEditError(data.error); setEditLoading(false); return; }
+    setUsers(u => u.map(x => x.id === editingId ? data.user : x));
     setEditingId(null);
     setEditLoading(false);
   }
@@ -96,9 +101,8 @@ export default function Admin({ theme, onToggleTheme }) {
   async function deleteUser(id) {
     if (!confirm(t('admin.confirmRemove'))) return;
     setError('');
-    const res = await apiFetch(`/api/users/${id}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (!res.ok) { setError(data.error); return; }
+    const { ok, data } = await callAdminFn('admin-manage-user', { action: 'delete', id });
+    if (!ok) { setError(data.error); return; }
     setUsers(u => u.filter(x => x.id !== id));
   }
 
@@ -106,14 +110,9 @@ export default function Admin({ theme, onToggleTheme }) {
     e.preventDefault();
     setAddError('');
     setAddLoading(true);
-    const res = await apiFetch('/api/users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newUser),
-    });
-    const data = await res.json();
-    if (!res.ok) { setAddError(data.error); setAddLoading(false); return; }
-    setUsers(u => [...u, data]);
+    const { ok, data } = await callAdminFn('admin-create-user', newUser);
+    if (!ok) { setAddError(data.error); setAddLoading(false); return; }
+    setUsers(u => [...u, data.user]);
     setNewUser(BLANK_USER);
     setShowAddUser(false);
     setAddLoading(false);
