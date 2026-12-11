@@ -23,13 +23,14 @@ The public Supabase URL and anon key are baked into `frontend/src/lib/supabase.j
 
 ## Deploy the front end (GitHub Pages, like the chores app)
 A GitHub Actions workflow (`.github/workflows/deploy-tote-tracker.yml`) builds
-`tote-tracker/frontend` and publishes it to GitHub Pages on every push to `main`.
+`tote-tracker/frontend` and publishes it to a **`gh-pages`** branch on every push to
+`claude/tote-supabase`. (It deploys straight from this branch — no merge to `main`.)
 
 One-time setup:
-1. In the repo on GitHub: **Settings → Pages → Build and deployment → Source:
-   GitHub Actions**.
-2. Push to `main` (or run the workflow from the Actions tab). The site publishes at
-   **https://jcchavez650.github.io/JC-Home/**
+1. The workflow runs automatically on push and creates the `gh-pages` branch.
+2. In the repo on GitHub: **Settings → Pages → Build and deployment → Source:
+   "Deploy from a branch" → Branch: `gh-pages` / `(root)` → Save**.
+3. The site publishes at **https://jcchavez650.github.io/JC-Home/**
 
 The app uses hash-based routes and a `/JC-Home/` base path so it works correctly
 under that URL (refreshes and QR share links included). No environment variables needed.
