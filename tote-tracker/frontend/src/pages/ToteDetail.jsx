@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import ToteIcon from '../components/ToteIcon.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
-import { supabase, fnUrl, SUPABASE_ANON_KEY } from '../lib/supabase.js';
+import { supabase, fnUrl, SUPABASE_ANON_KEY, shareLink } from '../lib/supabase.js';
 import LangToggle from '../components/LangToggle.jsx';
 
 const ALL_TAGS = ['Garage', 'Kitchen', 'Bedroom', 'Office', 'Holiday', 'Tools', 'Clothes', 'Sports', 'Electronics', 'Other'];
@@ -38,8 +38,7 @@ export default function ToteDetail({ theme, onToggleTheme }) {
   // Generate the QR image whenever the share token changes
   useEffect(() => {
     if (tote?.share_token) {
-      const url = `${window.location.origin}/share/${tote.share_token}`;
-      QRCode.toDataURL(url, { width: 300, margin: 1 }).then(setQrDataUrl).catch(() => setQrDataUrl(null));
+      QRCode.toDataURL(shareLink(tote.share_token), { width: 300, margin: 1 }).then(setQrDataUrl).catch(() => setQrDataUrl(null));
     } else {
       setQrDataUrl(null);
     }
@@ -205,7 +204,7 @@ export default function ToteDetail({ theme, onToggleTheme }) {
   }
 
   function copyShareUrl() {
-    navigator.clipboard.writeText(`${window.location.origin}/share/${tote.share_token}`);
+    navigator.clipboard.writeText(shareLink(tote.share_token));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -521,7 +520,7 @@ export default function ToteDetail({ theme, onToggleTheme }) {
             <div className="section-label">{t('detail.shareTote')}</div>
             {tote.share_token ? (
               <>
-                <div className="share-url">{`${window.location.origin}/share/${tote.share_token}`}</div>
+                <div className="share-url">{shareLink(tote.share_token)}</div>
                 <div className="share-hint">{t('detail.shareHint')}</div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={copyShareUrl}>

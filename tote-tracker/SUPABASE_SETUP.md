@@ -21,13 +21,18 @@ The public Supabase URL and anon key are baked into `frontend/src/lib/supabase.j
 2. **Edge Functions → Secrets:** add `ANTHROPIC_API_KEY` (a valid key) so AI photo
    scanning works. Optional: `ANTHROPIC_MODEL` (defaults to `claude-sonnet-5`).
 
-## Deploy the front end (static — pick one)
-Connect this GitHub repo to **Vercel** or **Netlify**:
-- **Root directory:** `tote-tracker/frontend`
-- **Framework:** Vite · **Build:** `npm run build` · **Output:** `dist`
-- SPA routing is handled by `vercel.json` / `netlify.toml`.
+## Deploy the front end (GitHub Pages, like the chores app)
+A GitHub Actions workflow (`.github/workflows/deploy-tote-tracker.yml`) builds
+`tote-tracker/frontend` and publishes it to GitHub Pages on every push to `main`.
 
-No environment variables are required.
+One-time setup:
+1. In the repo on GitHub: **Settings → Pages → Build and deployment → Source:
+   GitHub Actions**.
+2. Push to `main` (or run the workflow from the Actions tab). The site publishes at
+   **https://jcchavez650.github.io/JC-Home/**
+
+The app uses hash-based routes and a `/JC-Home/` base path so it works correctly
+under that URL (refreshes and QR share links included). No environment variables needed.
 
 ## First run
 The **first person to sign up becomes the admin**. After that, registration is

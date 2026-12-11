@@ -12,4 +12,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 
 // Base URL for a given Edge Function
 export const fnUrl = (name) => `${SUPABASE_URL}/functions/v1/${name}`;
+
+// Public share link for a tote (hash route, works on GitHub Pages under a base path)
+export const shareLink = (token) => `${window.location.origin}${import.meta.env.BASE_URL}#/share/${token}`;
+
 export { SUPABASE_ANON_KEY };
