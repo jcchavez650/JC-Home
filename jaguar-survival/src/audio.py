@@ -135,7 +135,11 @@ for s in seg:
     k=s['id'] if s['id'] in SH else s['id'][:-1]; a,b=int(s['t0']*SR),int(s['t1']*SR); i=a+int(SH[k]*SR); x=vo[a:b]; v[i:i+len(x)]+=x; out.append(dict(id=s['id'],text=s['text'],t0=s['t0']+SH[k],t1=s['t1']+SH[k]))
 json.dump(out,open('vo_timeline.json','w'),indent=0); v=hp(v,85); v=v+.35*bp(v,2600,6500)+.18*bp(v,110,240); e=np.sqrt(lp(v**2,18,1).clip(1e-9)); v=v*np.minimum(1,(.075/np.maximum(e,1e-4))**.45*1.0+0.0*e); v=nrm(np.tanh(nrm(v)*1.7)); rv=rev(v,.5,.05)[:N]; bus['voc'][:,0]=bus['voc'][:,1]=rv
 act=lp((np.abs(v)>.02).astype(float),5,1).clip(0,1); act=np.maximum(act,np.roll(act,-int(.06*SR))); duck=lambda a:(1-a*act)[:,None]
-mix=bus['voc']*.80+bus['amb']*duck(.3)*.50+bus['mus']*duck(.46)*.66+bus['sfx']*duck(.36)*.74
-f=np.ones(N); f[:480]=np.linspace(0,1,480); f[-2400:]=np.linspace(1,0,2400); mix*=f[:,None]; mix=np.tanh(mix*1.05); mix/=np.abs(mix).max()/.95; sf.write('mix_raw.wav',mix,SR)
+# arrangement: pull the bed out right before the big moments so they land
+KM=[(0,1),(2.1,1),(4.0,.55),(4.15,1.15),(13.9,1.15),(14.3,.95),(18.2,.95),(18.4,.70),(20.9,.75),(21.45,.10),(21.86,.04),(21.88,1.1),(23.2,.75),(23.7,.12),(24.9,.12),(24.95,.95),(27.9,.85),(28.10,.05),(28.62,.05),(28.75,.70),(31.9,.80),(32.2,.65),(37.1,.60),(37.3,.90),(42.4,1.05),(43.85,1.0),(43.98,.08),(44.80,.08),(45.0,1.2),(49.9,1.2),(50.3,.70),(53.6,.55),(53.85,.10),(55.05,.10),(55.12,.75),(58.2,.70),(59.6,.35),(60,.2)]
+KA=[(0,1),(21.3,1),(21.6,.2),(21.9,.8),(23.7,.1),(24.95,1),(28.05,1),(28.12,.25),(28.62,.25),(28.9,1),(43.9,1),(44.0,.45),(44.85,.35),(45.1,1),(53.7,1),(54,1.5),(60,1.3)]
+au=lambda K:np.interp(np.arange(N)/SR,*zip(*K))[:,None]
+mix=bus['voc']*.80+bus['amb']*duck(.3)*.46*au(KA)+bus['mus']*duck(.50)*.60*au(KM)+bus['sfx']*duck(.36)*.80
+f=np.ones(N); f[:480]=np.linspace(0,1,480); f[-2400:]=np.linspace(1,0,2400); mix*=f[:,None]; mix=np.where(np.abs(mix)<.7,mix,np.sign(mix)*(.7+.3*np.tanh((np.abs(mix)-.7)/.3))); mix/=np.abs(mix).max()/.95; sf.write('mix_raw.wav',mix,SR)
 L=lambda x,a,b:20*np.log10(np.sqrt((x[int(a*SR):int(b*SR)]**2).mean())+1e-9)
 print('sec  voc   mus   sfx   amb   (dB rms)'); [print(a,*(round(L(bus[k]*g,a,a+4),1) for k,g in(('voc',.8),('mus',.66),('sfx',.74),('amb',.5)))) for a in range(0,60,4)]
