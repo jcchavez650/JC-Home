@@ -10,8 +10,9 @@ YEL=(255,221,38); RED=(255,52,44); WHT=(255,255,255); GRN=(70,230,110); BLK=(0,0
 ss=lambda a,b,x:(lambda u:u*u*(3-2*u))(min(max((x-a)/(b-a),0),1)); lerp=lambda a,b,u:a+(b-a)*u
 def back(u,s=1.9): u=min(max(u,0),1)-1; return u*u*((s+1)*u+s)+1            # ease-out with overshoot
 # ---------- shot list / look ----------
-CUTS=[0,2.25,4.15,5.6,8.3,9.85,11.7,14.3,16.35,18.25,23.7,24.95,27.2,29.5,32.2,34.1,37.2,39.1,41.2,42.5,43.95,46.3,47.9,50.2,53.8,60]
-WHIP={4.15,8.3,9.85,16.35,29.5,42.5,46.3}                                       # cuts that arrive with a radial zoom-blur
+Q=lambda c:round(c*24)/24                                                    # cuts land on whole frames, same rounding as film.py
+CUTS=[Q(c) for c in [0,2.25,4.15,5.6,8.3,9.85,11.7,14.3,16.35,18.25,23.7,24.95,27.2,29.5,32.2,34.1,37.2,39.1,41.2,42.5,43.95,46.3,47.9,50.2,53.8,60]]
+WHIP={Q(c) for c in(4.15,8.3,9.85,16.35,29.5,42.5,46.3)}                                       # cuts that arrive with a radial zoom-blur
 IMPACT=[(17.07,14),(21.87,26),(45.22,10),(46.34,16),(49.45,18),(42.62,7),(41.42,6)] # camera hits: time, pixels
 def shot(t): i=max(k for k,c in enumerate(CUTS[:-1]) if t>=c-1e-6); return CUTS[i],CUTS[i+1]
 SRC=os.environ.get('SRC','frames'); have=None
@@ -32,12 +33,13 @@ rg=np.random.default_rng(1); GR=cv2.GaussianBlur(rg.normal(0,1,(H+256,W+256)).as
 def curve(c,g=1.,lift=0.):
     x=np.linspace(0,1,256); y=x**g; y=y+c*(y-.5)*y*(1-y)*4; return np.clip(y*(1-lift)+lift,0,1).astype(F)
 LOOK=dict(day=dict(lut=curve(.38,.85),sat=1.14,warm=.024,gain=1.02),heat=dict(lut=curve(.30,.95),sat=1.12,warm=0,gain=1.05),xray=dict(lut=curve(.35,.95),sat=1.10,warm=0,gain=1.04),night=dict(lut=curve(.28,.80),sat=1.12,warm=-.01,gain=1.10))
-def look_at(t): return 'heat' if 6.96<=t<8.3 else 'xray' if 18.25<=t<23.7 else 'night' if t>=53.8 else 'day'
+def look_at(t): return 'heat' if 6.96<=t<Q(8.3) else 'xray' if 18.25<=t<Q(23.7) else 'night' if t>=Q(53.8) else 'day'
+EXPO={Q(11.7):.88}
 def grade(im,t,i):
-    L=LOOK[look_at(t)]; x=L['lut'][im]*L['gain']; bl=cv2.GaussianBlur(cv2.resize(x,(W//8,H//8),interpolation=cv2.INTER_AREA),(0,0),1.); base=cv2.resize(cv2.GaussianBlur(cv2.resize(x,(W//2,H//2),interpolation=cv2.INTER_AREA),(0,0),.9),(W,H),interpolation=cv2.INTER_LINEAR); x=x+.30*(x-base)
+    L=LOOK[look_at(t)]; x=L['lut'][im]*(L['gain']*EXPO.get(shot(t)[0],1.)); bl=cv2.GaussianBlur(cv2.resize(x,(W//8,H//8),interpolation=cv2.INTER_AREA),(0,0),1.); base=cv2.resize(cv2.GaussianBlur(cv2.resize(x,(W//2,H//2),interpolation=cv2.INTER_AREA),(0,0),.9),(W,H),interpolation=cv2.INTER_LINEAR); x=x+.30*(x-base)
     hi=np.clip(bl-.74,0,None); hi=cv2.GaussianBlur(hi,(0,0),9); x=x+.62*cv2.resize(hi,(W,H),interpolation=cv2.INTER_LINEAR)
     lum=(x@np.array([.25,.65,.10],F))[...,None]; x=lum+(x-lum)*L['sat']; w=L['warm']; x=x+(np.clip(lum,0,1)-.38)*np.array([w,w*.25,-w],F)*1.6; x*=VIG
-    a,b=(i*97)%256,(i*57)%256; x=x+GR[a:a+H,b:b+W][...,None]*(.013+.010*(1-np.clip(lum,0,1))); return x
+    a,b=(i*97)%256,(i*57)%256; x=x+GR[a:a+H,b:b+W][...,None]*(.007+.005*(1-np.clip(lum,0,1))); return x
 # ---------- sprites ----------
 def sprite(w,h): return Image.new('RGBA',(w,h),(0,0,0,0))
 def prem(im): a=np.asarray(im,F)/255; a=a.copy(); a[...,:3]*=a[...,3:]; return a
@@ -77,20 +79,21 @@ def chunks():
         while k: r.append(p[prv[k]:k]); k=prv[k]
         out+=r[::-1]
     return out
-CH=chunks(); CT=[(c[0]['t0']-.03,(CH[i+1][0]['t0']-.03 if i+1<len(CH) else 99)) for i,c in enumerate(CH)]
+CH=chunks(); CAPY={Q(k):v for k,v in {11.7:1500,16.35:1430,34.1:1500,37.2:1500,47.9:1500}.items()}
+CT=[(c[0]['t0']-.03,(CH[i+1][0]['t0']-.03 if i+1<len(CH) else 99)) for i,c in enumerate(CH)]
 def captions(x,t):
     for c,(a,b) in zip(CH,CT):
-        b=min(b,c[-1]['t1']+.42)
+        b=min([b,c[-1]['t1']+.42]+[k_ for k_ in CUTS if k_>c[-1]['t1']-.10 and k_>a+.3])
         if not a<=t<b: continue
         k=sum(w['t0']-.03<=t for w in c)-1; items=[]
         for j,w in enumerate(c):
             u=w['w'].upper().strip('.,'); key=''.join(ch for ch in w['w'].lower() if ch.isalpha()); col=WHT
             if key in KEY and j<=k: col=KEY[key]
             items.append((u,col))
-        size=104; tw=font('Black',104).getlength(' '.join(u for u,_ in items)); size=int(min(104,104*930/tw)); y=1235 if t<53.8 else 1300
+        size=104; tw=font('Black',104).getlength(' '.join(u for u,_ in items)); size=int(min(104,104*930/tw)); y=CAPY.get(shot(t)[0],1400)
         s=lerp(.72,1.,back((t-a)/.17)); act=c[k]; s*=1+.045*max(0,1-(t-act['t0']+.03)/.10)*(k>0)
         if any(cc==RED for _,cc in items): s*=1.10
-        put(x,text(tuple(items),size),W/2,y,s,min(1,(t-a)/.06+.45)*(1-ss(b-.06,b,t)*(b-c[-1]['t1']>.40)),1.2*math.sin(a*37))
+        put(x,text(tuple(items),size),W/2,y,s,min(1,(t-a)/.06+.45)*(1-ss(b-.06,b,t)*(b-c[-1]['t1']>.40 and b not in CUTS)),1.2*math.sin(a*37))
 # ---------- callouts ----------
 @functools.lru_cache(None)
 def badge(num,label,col):
@@ -123,7 +126,7 @@ def brackets(x,cx,cy,hw,hh,col,al,th=9):
 def to_px(p): return p[0]*W,(1-p[1])*H
 def overlays(x,t,i):
     # predator view lock-on
-    if 6.96<=t<8.3:
+    if 6.96<=t<Q(8.3):
         u=ss(6.98,7.30,t); z=ss(7.0,8.25,t); hw=lerp(.44,lerp(.23,.31,z),u)*W; hh=lerp(.46,lerp(.31,.41,z),u)*H; bl=1 if t>7.55 or int(t*16)%2 else .45; brackets(x,.505*W,lerp(.555,.60,z)*H,hw,hh,RED if t>7.30 else WHT,.95*bl); x*=(1-.10*((yy.astype(int)//4)%2))[...,None]
         s,a=show(t,7.62,8.3); put(x,text((('PREY LOCKED',RED),),84,11),W/2,250,s,a)
     # speed counter
@@ -138,6 +141,10 @@ def overlays(x,t,i):
     # don't-run cross on the ghost runner
     s,a=show(t,28.86,29.42,.16,.10)
     if a: put(x,cross(150),max(.17,np.interp(t,[28.75,29.17,29.42],[.36,.11,0]))*W,.40*H,s,a)
+    # x-ray targets: other cats -> throat, jaguar -> skull
+    for a0,b0,R,kx in((19.55,20.62,112,[(19.5,.482,.535),(20.62,.488,.548)]),(20.86,21.80,165,[(20.6,.476,.392),(20.96,.512,.452),(21.375,.562,.503),(21.6,.633,.526),(21.8,.640,.530)])):
+        s,a=show(t,a0,b0,.18,.08)
+        if a: k=np.array(kx); put(x,reticle(R),np.interp(t,k[:,0],k[:,1])*W,np.interp(t,k[:,0],k[:,2])*H,s*(1.8-.8*ss(a0,a0+.18,t)),a,90*(1-ss(a0,a0+.22,t)))
     # strike targets (projected from the 3D scene)
     if 48.30<=t<50.2:
         js=None
@@ -152,7 +159,7 @@ def overlays(x,t,i):
                     for p in pts: put(x,reticle(74 if len(pts)==2 else 96),*to_px(p),s*(1.9-.9*ss(a0,a0+.16,t)),a,90*(1-ss(a0,a0+.2,t)))
     s,a=show(t,51.55,53.55,.24); 
     if a: put(x,text((('ATTACKS ARE',WHT),),84,11),W/2,235,s,a); put(x,text((('EXTREMELY RARE',GRN),),92,12),W/2,345,s,a)
-def zblur(im,k,n=9):
+def zblur(im,k,n=28):
     o=np.zeros_like(im,F); s=0
     for j in range(n): z=1+k*j/(n-1); M=np.array([[z,0,W/2*(1-z)],[0,z,H*.46*(1-z)]],F); w=1-.6*j/(n-1); o+=cv2.warpAffine(im,M,(W,H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)*w; s+=w
     return o/s
