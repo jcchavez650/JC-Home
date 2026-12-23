@@ -34,9 +34,9 @@ def curve(c,g=1.,lift=0.):
     x=np.linspace(0,1,256); y=x**g; y=y+c*(y-.5)*y*(1-y)*4; return np.clip(y*(1-lift)+lift,0,1).astype(F)
 LOOK=dict(day=dict(lut=curve(.38,.85),sat=1.14,warm=.024,gain=1.02),heat=dict(lut=curve(.30,.95),sat=1.12,warm=0,gain=1.05),xray=dict(lut=curve(.35,.95),sat=1.10,warm=0,gain=1.04),night=dict(lut=curve(.28,.80),sat=1.12,warm=-.01,gain=1.10))
 def look_at(t): return 'heat' if 6.96<=t<Q(8.3) else 'xray' if 18.25<=t<Q(23.7) else 'night' if t>=Q(53.8) else 'day'
-EXPO={Q(11.7):.88}
+EXPO={Q(11.7):.88,Q(32.2):.93}
 def grade(im,t,i):
-    L=LOOK[look_at(t)]; x=L['lut'][im]*(L['gain']*EXPO.get(shot(t)[0],1.)); bl=cv2.GaussianBlur(cv2.resize(x,(W//8,H//8),interpolation=cv2.INTER_AREA),(0,0),1.); base=cv2.resize(cv2.GaussianBlur(cv2.resize(x,(W//2,H//2),interpolation=cv2.INTER_AREA),(0,0),.9),(W,H),interpolation=cv2.INTER_LINEAR); x=x+.30*(x-base)
+    L=LOOK[look_at(t)]; x=L['lut'][im]*(L['gain']*EXPO.get(shot(t)[0],1.)*(lerp(1.30,1.,ss(57.3,58.9,t)) if t>=Q(53.8) else 1.)); bl=cv2.GaussianBlur(cv2.resize(x,(W//8,H//8),interpolation=cv2.INTER_AREA),(0,0),1.); base=cv2.resize(cv2.GaussianBlur(cv2.resize(x,(W//2,H//2),interpolation=cv2.INTER_AREA),(0,0),.9),(W,H),interpolation=cv2.INTER_LINEAR); x=x+.30*(x-base)
     hi=np.clip(bl-.74,0,None); hi=cv2.GaussianBlur(hi,(0,0),9); x=x+.62*cv2.resize(hi,(W,H),interpolation=cv2.INTER_LINEAR)
     lum=(x@np.array([.25,.65,.10],F))[...,None]; x=lum+(x-lum)*L['sat']; w=L['warm']; x=x+(np.clip(lum,0,1)-.38)*np.array([w,w*.25,-w],F)*1.6; x*=VIG
     a,b=(i*97)%256,(i*57)%256; x=x+GR[a:a+H,b:b+W][...,None]*(.007+.005*(1-np.clip(lum,0,1))); return x
@@ -79,7 +79,7 @@ def chunks():
         while k: r.append(p[prv[k]:k]); k=prv[k]
         out+=r[::-1]
     return out
-CH=chunks(); CAPY={Q(k):v for k,v in {11.7:1500,16.35:1430,34.1:1500,37.2:1500,47.9:1500}.items()}
+CH=chunks(); CAPY={Q(k):v for k,v in {11.7:1500,16.35:1430,34.1:885,37.2:1500,47.9:1500}.items()}
 CT=[(c[0]['t0']-.03,(CH[i+1][0]['t0']-.03 if i+1<len(CH) else 99)) for i,c in enumerate(CH)]
 def captions(x,t):
     for c,(a,b) in zip(CH,CT):
@@ -101,7 +101,7 @@ def badge(num,label,col):
     if lw>640: f=font('Black',int(76*640/lw)); lw=f.getlength(label)
     w=int(lw+h+92); im=sprite(w+40,h+44); d=ImageDraw.Draw(im); d.rounded_rectangle((20,18,20+w,18+h),h//2,fill=(12,14,16,232),outline=col,width=6); d.ellipse((32,30,32+h-24,30+h-24),fill=col); d.text((32+(h-24)/2,30+(h-24)/2),num,font=font('Black',78),fill=(10,10,10),anchor='mm'); d.text((h+44,18+h/2),label,font=f,fill=WHT,anchor='lm'); return prem(shadow(im,8,(0,6)))
 def show(t,a,b,din=.22,dout=.14): return (back((t-a)/din),1-ss(b-dout,b,t)) if a<=t<b else (0,0)
-BADGE=[(27.62,32.12,'1','FREEZE',YEL),(32.62,37.14,'2','BACK AWAY SLOWLY',YEL),(37.72,43.90,'3','GET BIG',YEL),(46.42,50.10,'!','FIGHT BACK',RED)]
+BADGE=[(27.62,32.12,'1','FREEZE',YEL),(32.62,35.72,'2','BACK AWAY SLOWLY',YEL),(37.72,43.90,'3','GET BIG',YEL),(46.42,50.10,'!','FIGHT BACK',RED)]
 @functools.lru_cache(None)
 def reticle(R,col=RED):
     n=2*R+60; S=2; im=sprite(n*S,n*S); d=ImageDraw.Draw(im); c=n*S/2
